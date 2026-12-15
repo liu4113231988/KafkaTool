@@ -295,8 +295,8 @@
                                         <TextBlock Text="{Binding TopicDetail.PartitionCount}" Margin="0,0,24,0"/>
                                         <TextBlock Style="{StaticResource HintTextStyle}" Text="副本因子" Margin="0,0,6,0"/>
                                         <TextBlock Text="{Binding TopicDetail.ReplicationFactor}" Margin="0,0,24,0"/>
-                                        <TextBlock Style="{StaticResource HintTextStyle}" Text="消息总量" Margin="0,0,6,0"/>
-                                        <TextBlock Text="{Binding TopicDetail.TotalMessageCount}"/>
+                                        <TextBlock Text="{Binding TopicDetail.OffsetSpanSummary}" TextWrapping="Wrap"
+                                                   ToolTip="Latest − Earliest；压缩、删除和事务可能造成偏移空洞，不等于实际消息数。"/>
                                     </WrapPanel>
                                     <DockPanel Margin="0,0,0,4">
                                         <TextBlock Text="健康状态" Style="{StaticResource HintTextStyle}" Margin="0,0,10,0"/>
@@ -316,9 +316,10 @@
                                             <DataGridTextColumn Header="Leader" Width="70" Binding="{Binding Leader}"/>
                                             <DataGridTextColumn Header="副本" Width="110" Binding="{Binding ReplicasText}"/>
                                             <DataGridTextColumn Header="ISR" Width="110" Binding="{Binding InSyncReplicasText}"/>
-                                            <DataGridTextColumn Header="Earliest" Width="90" Binding="{Binding EarliestOffset}"/>
-                                            <DataGridTextColumn Header="Latest" Width="90" Binding="{Binding LatestOffset}"/>
-                                            <DataGridTextColumn Header="消息数" Width="90" Binding="{Binding MessageCount}"/>
+                                            <DataGridTextColumn Header="Earliest" Width="90" Binding="{Binding EarliestOffset, TargetNullValue=—}"/>
+                                            <DataGridTextColumn Header="Latest" Width="90" Binding="{Binding LatestOffset, TargetNullValue=—}"/>
+                                            <DataGridTextColumn Header="偏移跨度" Width="90" Binding="{Binding OffsetSpan, TargetNullValue=—}"/>
+                                            <DataGridTextColumn Header="水位状态" Width="Auto" Binding="{Binding WatermarkStatus, TargetNullValue=正常}"/>
                                         </DataGrid.Columns>
                                     </DataGrid>
 
@@ -419,8 +420,8 @@
                             </Expander>
 
                             <TextBlock Grid.Row="4" Text="{Binding ConsumerGroupStatus}" Style="{StaticResource StatusTextStyle}" MaxHeight="40" ToolTip="{Binding ConsumerGroupStatus}"/>
-                            <TextBlock Grid.Row="5" Text="{Binding TotalLag, StringFormat='总 Lag: {0}'}" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{Binding TotalLag, Converter={StaticResource LongToLagColor}}" Margin="0 5"/>
+                            <TextBlock Grid.Row="5" Text="{Binding LagSummary}" TextWrapping="Wrap"
+                                       FontSize="14" FontWeight="SemiBold" Margin="0 5"/>
                         </Grid>
                     </Border>
 
@@ -438,18 +439,15 @@
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Text="分区 Lag 详情" Style="{StaticResource SectionHeaderTextStyle}" Margin="0 0 0 5"/>
-                            <TextBlock Grid.Row="1" Text="各 Topic 的分区偏移与积压" Style="{StaticResource HintTextStyle}" Margin="0,0,0,10"/>
+                            <TextBlock Grid.Row="1" Text="已分配或已提交的分区。— 表示无法计算，不计为 0。" Style="{StaticResource HintTextStyle}" Margin="0,0,0,10"/>
 
                             <DataGrid Grid.Row="2" ItemsSource="{Binding ConsumerGroupDetails}" AutoGenerateColumns="False"
                                       IsReadOnly="True">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Topic" Width="*" MinWidth="135" Binding="{Binding Topic}"/>
                                     <DataGridTextColumn Header="分区" Width="60" Binding="{Binding Partition}"/>
-                                    <DataGridTextColumn Header="当前偏移" Width="90" Binding="{Binding CurrentOffset}"/>
-                                    <DataGridTextColumn Header="LOG-END" Width="90" Binding="{Binding LogEndOffset}"/>
-                                    <DataGridTextColumn Header="ClientId" Width="130" Binding="{Binding ClientId}"/>
-                                    <DataGridTextColumn Header="Host" Width="150" Binding="{Binding Host}"/>
-                                    <DataGridTextColumn Header="Lag" Width="80" Binding="{Binding Lag}">
+                                    <DataGridTextColumn Header="状态" Width="Auto" Binding="{Binding OffsetStatus}"/>
+                                    <DataGridTextColumn Header="Lag" Width="80" Binding="{Binding Lag, TargetNullValue=—}">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
                                                 <Setter Property="Foreground"
@@ -458,6 +456,11 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
+                                    <DataGridTextColumn Header="已提交" Width="90" Binding="{Binding CurrentOffset, TargetNullValue=—}"/>
+                                    <DataGridTextColumn Header="LOG-START" Width="100" Binding="{Binding LogStartOffset, TargetNullValue=—}"/>
+                                    <DataGridTextColumn Header="LOG-END" Width="90" Binding="{Binding LogEndOffset, TargetNullValue=—}"/>
+                                    <DataGridTextColumn Header="ClientId" Width="130" Binding="{Binding ClientId}"/>
+                                    <DataGridTextColumn Header="Host" Width="150" Binding="{Binding Host}"/>
                                 </DataGrid.Columns>
                             </DataGrid>
 
@@ -506,7 +509,7 @@
                                 <Border Margin="0,0,16,0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" Padding="0,0,12,0">
                                     <StackPanel>
                                         <TextBlock Text="Cluster ID" Style="{StaticResource HintTextStyle}"/>
-                                        <TextBlock Text="{Binding ClusterInfo.ClusterId, TargetNullValue=—, FallbackValue=—}"
+                                        <TextBlock Text="{Binding ClusterInfo.ClusterId, TargetNullValue=未知, FallbackValue=—}"
                                                    FontFamily="{StaticResource CodeFont}" FontSize="15" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"
                                                    ToolTip="{Binding ClusterInfo.ClusterId}"/>
                                     </StackPanel>
@@ -514,7 +517,7 @@
                                 <Border Grid.Column="1" Margin="0,0,16,0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" Padding="0,0,12,0">
                                     <StackPanel>
                                         <TextBlock Text="Controller ID" Style="{StaticResource HintTextStyle}"/>
-                                        <TextBlock Text="{Binding ClusterInfo.ControllerId, FallbackValue=—}" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                                        <TextBlock Text="{Binding ClusterInfo.ControllerId, TargetNullValue=未知, FallbackValue=—}" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Grid.Column="2" Margin="0,0,16,0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" Padding="0,0,12,0">

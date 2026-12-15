@@ -10,6 +10,19 @@ namespace KafkaToolWpf.Services
 {
     public class KafkaService : IKafkaService
     {
+        private readonly Func<AdminClientConfig, IAdminClient> _createMetadataClient;
+        private readonly Func<IAdminClient, DescribeClusterOptions, Task<DescribeClusterResult>> _describeCluster;
+
+        public KafkaService() : this(config => new AdminClientBuilder(config).Build(),
+            (client, options) => client.DescribeClusterAsync(options)) { }
+
+        internal KafkaService(Func<AdminClientConfig, IAdminClient> createMetadataClient,
+            Func<IAdminClient, DescribeClusterOptions, Task<DescribeClusterResult>> describeCluster)
+        {
+            _createMetadataClient = createMetadataClient;
+            _describeCluster = describeCluster;
+        }
+
         private static void CopyClientConfigValues(ClientConfig source, ClientConfig target)
         {
             foreach (var entry in source)
@@ -59,36 +72,56 @@ namespace KafkaToolWpf.Services
             return config;
         }
 
+        // Snapshot the selected profile on the caller thread. Native client creation,
+        // synchronous metadata/list calls and disposal must all stay off the dispatcher.
         public Task<ClusterInfo> GetClusterInfoAsync(string bootstrapServers, Action<AdminClientConfig> configAction = null)
         {
             var config = BuildAdminConfig(bootstrapServers, configAction);
-            using var adminClient = new AdminClientBuilder(config).Build();
-            var metadata = adminClient.GetMetadata(TimeSpan.FromSeconds(10));
-            var clusterDescription = adminClient.DescribeClusterAsync(new DescribeClusterOptions()).GetAwaiter().GetResult();
-
-            var cluster = new ClusterInfo
+            return Task.Run(async () =>
             {
-                ClusterId = clusterDescription.ClusterId ?? metadata.OriginatingBrokerName,
-                ControllerId = metadata.OriginatingBrokerId,
-                Brokers = metadata.Brokers.Select(b => new BrokerInfo
+                using var adminClient = _createMetadataClient(config);
+                var timeout = TimeSpan.FromSeconds(10);
+                var metadata = adminClient.GetMetadata(timeout);
+                DescribeClusterResult description = null;
+                try
                 {
-                    BrokerId = b.BrokerId,
-                    Host = b.Host,
-                    Port = b.Port
-                }).ToList(),
-                TopicCount = metadata.Topics.Count
-            };
+                    description = await _describeCluster(adminClient, new DescribeClusterOptions { RequestTimeout = timeout });
+                }
+                catch (KafkaException ex) when (ex.Error.Code is ErrorCode.UnsupportedVersion or ErrorCode.Local_UnsupportedFeature)
+                {
+                    // Older brokers can still provide the broker/topic snapshot. Do not
+                    // suppress authorization, transport or timeout failures.
+                }
 
-            return Task.FromResult(cluster);
+                return new ClusterInfo
+                {
+                    ClusterId = string.IsNullOrWhiteSpace(description?.ClusterId) ? null : description.ClusterId,
+                    // OriginatingBrokerId identifies the responder, not the controller.
+                    ControllerId = description?.Controller is { Id: >= 0 } controller ? controller.Id : null,
+                    Brokers = metadata.Brokers.Select(b => new BrokerInfo
+                    {
+                        BrokerId = b.BrokerId,
+                        Host = b.Host,
+                        Port = b.Port
+                    }).ToList(),
+                    TopicCount = metadata.Topics.Count
+                };
+            });
         }
 
         public Task<List<TopicInfo>> GetTopicListAsync(string bootstrapServers, Action<AdminClientConfig> configAction = null)
         {
             var config = BuildAdminConfig(bootstrapServers, configAction);
-            using var adminClient = new AdminClientBuilder(config).Build();
-            var metadata = adminClient.GetMetadata(TimeSpan.FromSeconds(10));
+            return Task.Run(() =>
+            {
+                using var adminClient = _createMetadataClient(config);
+                return ReadTopicList(adminClient.GetMetadata(TimeSpan.FromSeconds(10)));
+            });
+        }
 
-            var topics = metadata.Topics
+        private static List<TopicInfo> ReadTopicList(Metadata metadata)
+        {
+            return metadata.Topics
                 .Where(t => t.Error.Code == ErrorCode.NoError && !t.Topic.StartsWith("__"))
                 .Select(t =>
                 {
@@ -108,8 +141,6 @@ namespace KafkaToolWpf.Services
                         Partitions = partitions
                     };
                 }).ToList();
-
-            return Task.FromResult(topics);
         }
 
         public async Task<TopicInfo> GetTopicDetailAsync(string bootstrapServers, string topicName, Action<AdminClientConfig> configAction = null)
@@ -117,10 +148,11 @@ namespace KafkaToolWpf.Services
             var adminConfig = BuildAdminConfig(bootstrapServers, configAction);
             using var adminClient = new AdminClientBuilder(adminConfig).Build();
 
-            var metadata = adminClient.GetMetadata(topicName, TimeSpan.FromSeconds(10));
-            var topic = metadata.Topics.FirstOrDefault(t => t.Topic == topicName);
-            if (topic == null)
-                throw new Exception($"Topic '{topicName}' not found.");
+            var metadata = await Task.Run(() => adminClient.GetMetadata(topicName, TimeSpan.FromSeconds(10)))
+                .ConfigureAwait(false);
+            var topic = metadata.Topics.SingleOrDefault(t => t.Topic == topicName);
+            if (topic == null || topic.Error.IsError || topic.Partitions.Count == 0)
+                throw new InvalidOperationException($"无法读取 Topic '{topicName}' 的分区：{topic?.Error.Reason}");
 
             // Get topic configs - skip config describe if not supported
             var configDict = new Dictionary<string, string>();
@@ -142,39 +174,22 @@ namespace KafkaToolWpf.Services
             }
             catch { /* Config API may not be available */ }
 
-            // Reuse the same security settings so topic detail works for SASL/SSL clusters too.
-            var consumerConfig = BuildConsumerConfigFromAdmin(adminConfig, $"kafka-topic-detail-{Guid.NewGuid():N}", cfg =>
-            {
-                cfg.EnableAutoCommit = false;
-                cfg.AutoOffsetReset = AutoOffsetReset.Earliest;
-            });
-
-            using var consumer = new ConsumerBuilder<Ignore, Ignore>(consumerConfig).Build();
-
+            var bounds = await QueryBoundsAsync(adminClient,
+                topic.Partitions.Select(p => new TopicPartition(topicName, p.PartitionId))).ConfigureAwait(false);
             var partitions = topic.Partitions.Select(p =>
             {
-                long? earliest = null, latest = null;
-                try
-                {
-                    var tp = new TopicPartition(topicName, p.PartitionId);
-                    var watermarks = consumer.GetWatermarkOffsets(tp);
-                    earliest = watermarks.Low;
-                    latest = watermarks.High;
-                }
-                catch { }
-
+                var pair = bounds[new TopicPartition(topicName, p.PartitionId)];
                 return new Models.PartitionInfo
                 {
                     PartitionId = p.PartitionId,
                     Leader = p.Leader,
                     Replicas = p.Replicas.ToList(),
                     InSyncReplicas = p.InSyncReplicas.ToList(),
-                    EarliestOffset = earliest,
-                    LatestOffset = latest
+                    EarliestOffset = pair.Low,
+                    LatestOffset = pair.High,
+                    WatermarkError = p.Error.IsError ? p.Error.Code.ToString() : pair.Error
                 };
             }).ToList();
-
-            consumer.Close();
 
             return new TopicInfo
             {
@@ -279,10 +294,15 @@ namespace KafkaToolWpf.Services
             return true;
         }
 
-        public async Task<List<ConsumerGroupInfo>> GetConsumerGroupsAsync(string bootstrapServers, Action<AdminClientConfig> configAction = null)
+        public Task<List<ConsumerGroupInfo>> GetConsumerGroupsAsync(string bootstrapServers, Action<AdminClientConfig> configAction = null)
         {
             var config = BuildAdminConfig(bootstrapServers, configAction);
-            using var adminClient = new AdminClientBuilder(config).Build();
+            return Task.Run(() => ReadConsumerGroupsAsync(config));
+        }
+
+        private async Task<List<ConsumerGroupInfo>> ReadConsumerGroupsAsync(AdminClientConfig config)
+        {
+            using var adminClient = _createMetadataClient(config);
 
             var groups = adminClient.ListGroups(TimeSpan.FromSeconds(10))
                 .Where(g => g.ProtocolType == "consumer")
@@ -331,100 +351,52 @@ namespace KafkaToolWpf.Services
             var adminConfig = BuildAdminConfig(bootstrapServers, configAction);
             using var adminClient = new AdminClientBuilder(adminConfig).Build();
 
-            var descriptionResult = await adminClient.DescribeConsumerGroupsAsync(
-                new[] { groupId },
-                new DescribeConsumerGroupsOptions
-                {
-                    RequestTimeout = TimeSpan.FromSeconds(10)
-                });
+            return await LoadGroupAsync(adminClient, groupId).ConfigureAwait(false);
+        }
 
-            var description = descriptionResult.ConsumerGroupDescriptions.FirstOrDefault();
-            if (description == null)
+        private static Task<Dictionary<TopicPartition, PartitionBounds>> QueryBoundsAsync(
+            IAdminClient admin, IEnumerable<TopicPartition> partitions) =>
+            OffsetSnapshot.ReadBoundsAsync(partitions, specs => admin.ListOffsetsAsync(specs,
+                new ListOffsetsOptions { RequestTimeout = TimeSpan.FromSeconds(10), IsolationLevel = IsolationLevel.ReadUncommitted }));
+
+        private static async Task<List<ConsumerGroupDetail>> LoadGroupAsync(IAdminClient admin, string groupId)
+        {
+            var result = await admin.DescribeConsumerGroupsAsync(new[] { groupId },
+                new DescribeConsumerGroupsOptions { RequestTimeout = TimeSpan.FromSeconds(10) }).ConfigureAwait(false);
+            var description = result.ConsumerGroupDescriptions.SingleOrDefault();
+            if (description == null || description.GroupId != groupId || description.Error.IsError || description.Members == null)
+                throw new InvalidOperationException($"无法核实消费组分配：{description?.Error.Reason}");
+
+            // Null requests all committed offsets for this group, including inactive topics.
+            // Scanning cluster metadata instead could add unrelated partitions to the reset.
+            List<TopicPartitionOffsetError> offsets;
+            try
             {
-                return new List<ConsumerGroupDetail>();
+                var response = await admin.ListConsumerGroupOffsetsAsync(
+                    new[] { new ConsumerGroupTopicPartitions(groupId, null) },
+                    new ListConsumerGroupOffsetsOptions { RequestTimeout = TimeSpan.FromSeconds(10) }).ConfigureAwait(false);
+                if (response.Count != 1 || response[0].Group != groupId || response[0].Partitions == null)
+                    throw new InvalidOperationException("消费组位点响应不完整，无法核实分区范围。");
+                offsets = response[0].Partitions;
+            }
+            catch (ListConsumerGroupOffsetsException ex) when (ex.Results?.Count == 1 &&
+                ex.Results[0].Group == groupId && !ex.Results[0].Error.IsError &&
+                ex.Results[0].Partitions?.Any(p => p.Error.IsError) == true)
+            {
+                offsets = ex.Results[0].Partitions;
             }
 
-            if (description.Error.Code != ErrorCode.NoError)
+            var details = OffsetSnapshot.GroupRows(groupId, description.Members, offsets);
+            var bounds = await QueryBoundsAsync(admin, details.Select(d => new TopicPartition(d.Topic, d.Partition)))
+                .ConfigureAwait(false);
+            foreach (var row in details)
             {
-                throw new Exception(description.Error.Reason);
+                var pair = bounds[new TopicPartition(row.Topic, row.Partition)];
+                row.LogStartOffset = pair.Low;
+                row.LogEndOffset = pair.High;
+                row.WatermarkError = pair.Error;
             }
-
-            var memberAssignments = description.Members
-                .SelectMany(member => (member.Assignment?.TopicPartitions ?? Enumerable.Empty<TopicPartition>())
-                    .Select(tp => new
-                    {
-                        TopicPartition = tp,
-                        member.ClientId,
-                        member.Host
-                    }))
-                .GroupBy(x => x.TopicPartition)
-                .ToDictionary(g => g.Key, g => g.First());
-
-            var topicPartitions = memberAssignments.Keys.ToList();
-            if (topicPartitions.Count == 0)
-            {
-                var metadata = adminClient.GetMetadata(TimeSpan.FromSeconds(10));
-                topicPartitions = metadata.Topics
-                    .Where(t => t.Error.Code == ErrorCode.NoError && !t.Topic.StartsWith("__"))
-                    .SelectMany(t => t.Partitions.Select(p => new TopicPartition(t.Topic, p.PartitionId)))
-                    .ToList();
-            }
-
-            if (topicPartitions.Count == 0)
-            {
-                return new List<ConsumerGroupDetail>();
-            }
-
-            var offsetsResult = await adminClient.ListConsumerGroupOffsetsAsync(
-                new[] { new ConsumerGroupTopicPartitions(groupId, topicPartitions) },
-                new ListConsumerGroupOffsetsOptions
-                {
-                    RequestTimeout = TimeSpan.FromSeconds(10)
-                });
-
-            var consumerConfig = BuildConsumerConfigFromAdmin(adminConfig, $"kafka-group-detail-{Guid.NewGuid():N}", cfg =>
-            {
-                cfg.EnableAutoCommit = false;
-                cfg.AutoOffsetReset = AutoOffsetReset.Earliest;
-            });
-
-            using var consumer = new ConsumerBuilder<Ignore, Ignore>(consumerConfig).Build();
-            var details = new List<ConsumerGroupDetail>();
-
-            foreach (var partitionOffset in offsetsResult.SelectMany(r => r.Partitions))
-            {
-                if (partitionOffset.Error.Code != ErrorCode.NoError || partitionOffset.Offset == Offset.Unset)
-                {
-                    continue;
-                }
-
-                try
-                {
-                    var watermarks = consumer.GetWatermarkOffsets(partitionOffset.TopicPartition);
-                    memberAssignments.TryGetValue(partitionOffset.TopicPartition, out var owner);
-
-                    details.Add(new ConsumerGroupDetail
-                    {
-                        GroupId = groupId,
-                        Topic = partitionOffset.TopicPartition.Topic,
-                        Partition = partitionOffset.TopicPartition.Partition,
-                        CurrentOffset = partitionOffset.Offset.Value,
-                        LogEndOffset = watermarks.High,
-                        ClientId = owner?.ClientId ?? string.Empty,
-                        Host = owner?.Host ?? string.Empty
-                    });
-                }
-                catch
-                {
-                    // Skip partitions whose watermark cannot be read.
-                }
-            }
-
-            consumer.Close();
-            return details
-                .OrderBy(d => d.Topic)
-                .ThenBy(d => d.Partition)
-                .ToList();
+            return details;
         }
 
         public async Task<bool> DeleteConsumerGroupAsync(string bootstrapServers, string groupId, Action<AdminClientConfig> configAction = null)
@@ -565,19 +537,14 @@ namespace KafkaToolWpf.Services
             return true;
         }
 
-        public async Task<bool> TestConnectionAsync(string bootstrapServers, Action<AdminClientConfig> configAction = null)
+        public Task<bool> TestConnectionAsync(string bootstrapServers, Action<AdminClientConfig> configAction = null)
         {
-            try
+            var config = BuildAdminConfig(bootstrapServers, configAction);
+            return Task.Run(() =>
             {
-                var config = BuildAdminConfig(bootstrapServers, configAction);
-                using var adminClient = new AdminClientBuilder(config).Build();
-                var metadata = adminClient.GetMetadata(TimeSpan.FromSeconds(5));
-                return await Task.FromResult(metadata.Brokers.Count > 0);
-            }
-            catch
-            {
-                return false;
-            }
+                using var adminClient = _createMetadataClient(config);
+                return adminClient.GetMetadata(TimeSpan.FromSeconds(5)).Brokers.Count > 0;
+            });
         }
 
         public Task<bool> ResetConsumerGroupOffsetAsync(string bootstrapServers, string groupId, string topic,
@@ -613,13 +580,8 @@ namespace KafkaToolWpf.Services
         public Task<bool> ResetConsumerGroupOffsetsAsync(string bootstrapServers, string groupId, List<ConsumerGroupDetail> details,
             string strategy, long? offset, DateTime? timestamp, Action<AdminClientConfig> configAction = null)
         {
-            if (string.IsNullOrWhiteSpace(groupId) || details == null || details.Count == 0 ||
-                details.Any(d => d == null || d.GroupId != groupId || string.IsNullOrWhiteSpace(d.Topic) || d.Partition < 0))
-                throw new ArgumentException("消费者组或分区列表不匹配。");
-            var targets = details.Select(d => new TopicPartition(d.Topic, d.Partition)).ToList();
-            if (targets.Distinct().Count() != targets.Count)
-                throw new ArgumentException("重置列表中存在重复分区。");
-
+            var targets = OffsetSnapshot.ResetTargets(groupId, details)
+                .Select(d => new TopicPartition(d.Topic, d.Partition)).ToList();
             var adminConfig = BuildAdminConfig(bootstrapServers, configAction);
             var config = BuildConsumerConfigFromAdmin(adminConfig, groupId, cfg =>
             {
@@ -627,17 +589,23 @@ namespace KafkaToolWpf.Services
                 cfg.EnableAutoOffsetStore = false;
                 cfg.AllowAutoCreateTopics = false;
             });
-            return Task.Run(() =>
+            return Task.Run(async () =>
             {
+                using var admin = new AdminClientBuilder(adminConfig).Build();
+                var fresh = await LoadGroupAsync(admin, groupId).ConfigureAwait(false);
+                OffsetSnapshot.VerifyScope(groupId, details, fresh);
+                var bounds = fresh.ToDictionary(d => new TopicPartition(d.Topic, d.Partition),
+                    d => new WatermarkOffsets(d.LogStartOffset.Value, d.LogEndOffset.Value));
                 using var consumer = new ConsumerBuilder<Ignore, Ignore>(config).Build();
-                CommitReset(consumer, targets, strategy, offset, timestamp);
+                CommitReset(consumer, targets, strategy, offset, timestamp, bounds);
                 consumer.Close();
                 return true;
             });
         }
 
         internal static void CommitReset(IConsumer<Ignore, Ignore> consumer, List<TopicPartition> targets,
-            string strategy, long? offset, DateTime? timestamp)
+            string strategy, long? offset, DateTime? timestamp,
+            IReadOnlyDictionary<TopicPartition, WatermarkOffsets> verifiedBounds = null)
         {
             if (strategy == "specific" && (!offset.HasValue || offset.Value < 0))
                 throw new ArgumentException("请指定非负的偏移量。");
@@ -661,7 +629,7 @@ namespace KafkaToolWpf.Services
             var positions = new List<TopicPartitionOffset>();
             foreach (var tp in targets)
             {
-                var bounds = consumer.QueryWatermarkOffsets(tp, TimeSpan.FromSeconds(10));
+                var bounds = verifiedBounds?[tp] ?? consumer.QueryWatermarkOffsets(tp, TimeSpan.FromSeconds(10));
                 long position = strategy switch
                 {
                     "earliest" => bounds.Low.Value,

@@ -314,7 +314,7 @@ namespace KafkaToolWpf.ViewModels
             {
                 if (!SetProperty(ref _selectedConsumerGroup, value)) return;
                 ConsumerGroupDetails.Clear();
-                TotalLag = 0;
+                LagSummary = "Lag：—";
                 ConsumerGroupStatus = "";
             }
         }
@@ -333,12 +333,14 @@ namespace KafkaToolWpf.ViewModels
             set => SetProperty(ref _consumerGroupStatus, value);
         }
 
-        private long _totalLag;
-        public long TotalLag
+        private string _lagSummary = "Lag：—";
+        public string LagSummary
         {
-            get => _totalLag;
-            set => SetProperty(ref _totalLag, value);
+            get => _lagSummary;
+            private set => SetProperty(ref _lagSummary, value);
         }
+
+        private bool _resetInProgress;
 
         private string _resetOffsetStrategy = "earliest";
         public string ResetOffsetStrategy
@@ -630,7 +632,7 @@ namespace KafkaToolWpf.ViewModels
             ConsumerGroups.Clear();
             ConsumerGroupDetails.Clear();
             ConsumerGroupStatus = "";
-            TotalLag = 0;
+            LagSummary = "Lag：—";
             ClusterInfo = null;
             ClusterStatus = "";
             SetBrowseCursor(null);
@@ -1306,7 +1308,10 @@ namespace KafkaToolWpf.ViewModels
         {
             if (SelectedConsumerGroup == null) return;
 
+            if (_resetInProgress) return;
             var selected = SelectedConsumerGroup;
+            ConsumerGroupDetails.Clear();
+            LagSummary = "Lag：—";
             ConsumerGroupStatus = $"正在加载 '{selected.GroupId}' 的详情...";
             try
             {
@@ -1314,19 +1319,11 @@ namespace KafkaToolWpf.ViewModels
                     KafkaBootstrapServer, selected.GroupId, cfg => ApplySaslConfig(cfg));
                 if (selected != SelectedConsumerGroup) return;
 
-                ConsumerGroupDetails.Clear();
-                foreach (var d in details)
-                    ConsumerGroupDetails.Add(d);
-
-                TotalLag = details.Sum(d => d.Lag);
-                ConsumerGroupStatus = $"✓ '{SelectedConsumerGroup.GroupId}' - {details.Count} 个分区, 总Lag: {TotalLag}";
-                _logger.Info($"消费者组详情加载成功: {SelectedConsumerGroup.GroupId}, partitions={details.Count}, totalLag={TotalLag}。");
-
-                if (details.Count == 0)
-                {
-                    MessageBox.Show("该消费者组没有已提交的偏移量信息。\n可能的原因：\n1. 消费者组尚未消费过该Topic\n2. 使用了自动提交但未提交过\n3. 消费者组已过期",
-                        "提示", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
+                ConsumerGroupDetails = new ObservableCollection<ConsumerGroupDetail>(details);
+                LagSummary = OffsetDisplay.Summarize(details.Select(d => d.Lag), "Lag");
+                ConsumerGroupStatus = details.Count == 0 ? "无已分配或已提交分区" :
+                    $"已加载 {details.Count} 个分区，未提交 {details.Count(d => d.CurrentOffset == null && d.CommitError == null)} 个";
+                _logger.Info($"消费者组详情：{selected.GroupId}，{ConsumerGroupStatus}，{LagSummary}。");
             }
             catch (Exception ex)
             {
@@ -1365,7 +1362,12 @@ namespace KafkaToolWpf.ViewModels
         private async Task ResetConsumerGroupOffsetAsync()
         {
             var selected = SelectedConsumerGroup;
-            if (selected == null || ConsumerGroupDetails.Count == 0) return;
+            if (selected == null || _resetInProgress) return;
+            if (ConsumerGroupDetails.Count == 0)
+            {
+                ConsumerGroupStatus = "请先查看 Lag，核对分区及已提交位点。";
+                return;
+            }
             var details = ConsumerGroupDetails.ToList();
             var strategy = ResetOffsetStrategy;
             var offset = ResetOffsetValue;
@@ -1380,11 +1382,9 @@ namespace KafkaToolWpf.ViewModels
                 var resetTimestamp = strategy == "timestamp"
                     ? ResolveDateTimeInput(ResetOffsetTimestamp, ResetOffsetTimeText, "偏移量重置时间")
                     : ResetOffsetTimestamp;
-                var preview = BuildResetOffsetPreview();
-                var result = MessageBox.Show(preview, "确认重置偏移量",
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-
-                if (result != MessageBoxResult.Yes || selected != SelectedConsumerGroup ||
+                var preview = BuildResetOffsetPreview(selected.GroupId, details, strategy, offset, resetTimestamp);
+                _resetInProgress = true;
+                if (!Views.ResetPreviewDialog.Confirm(preview) || selected != SelectedConsumerGroup ||
                     !details.SequenceEqual(ConsumerGroupDetails)) return;
 
                 if (strategy == "timestamp")
@@ -1413,10 +1413,11 @@ namespace KafkaToolWpf.ViewModels
             }
             finally
             {
+                _resetInProgress = false;
                 if (submitted && selected == SelectedConsumerGroup)
                 {
                     ConsumerGroupDetails.Clear();
-                    TotalLag = 0;
+                    LagSummary = "Lag：—";
                 }
             }
         }
@@ -1427,12 +1428,16 @@ namespace KafkaToolWpf.ViewModels
 
         private async Task RefreshClusterInfoAsync()
         {
+            ClusterInfo = null;
             ClusterStatus = "正在获取集群信息...";
             try
             {
                 ClusterInfo = await _kafkaService.GetClusterInfoAsync(KafkaBootstrapServer, cfg => ApplySaslConfig(cfg));
-                ClusterStatus = $"✓ Cluster: {ClusterInfo.ClusterId}, Brokers: {ClusterInfo.BrokerCount}, Topics: {ClusterInfo.TopicCount}";
-                _logger.Info($"集群信息刷新完成: cluster={ClusterInfo.ClusterId}, brokers={ClusterInfo.BrokerCount}, topics={ClusterInfo.TopicCount}。");
+                var summary = $"Broker: {ClusterInfo.BrokerCount}，Topic: {ClusterInfo.TopicCount}";
+                ClusterStatus = ClusterInfo.ClusterId == null || ClusterInfo.ControllerId == null
+                    ? $"部分集群标识未获取，已显示为未知。{summary}"
+                    : $"✓ 集群信息已更新。{summary}";
+                _logger.Info($"集群信息刷新完成: cluster={ClusterInfo.ClusterId ?? "未知"}, controller={ClusterInfo.ControllerId?.ToString() ?? "未知"}, {summary}。");
             }
             catch (Exception ex)
             {
@@ -1560,28 +1565,24 @@ namespace KafkaToolWpf.ViewModels
             _logger.Info($"已将浏览消息复制为生产模板: topic={message.Topic}, partition={message.Partition}, offset={message.Offset}。");
         }
 
-        private string BuildResetOffsetPreview()
+        internal static string BuildResetOffsetPreview(string groupId, List<ConsumerGroupDetail> details,
+            string strategy, long? offset, DateTime timestamp)
         {
-            var strategyText = ResetOffsetStrategy switch
+            var targets = OffsetSnapshot.ResetTargets(groupId, details);
+            var strategyText = strategy switch
             {
-                "earliest" => "最早可用偏移",
-                "latest" => "最新偏移",
-                "specific" => $"指定偏移 {ResetOffsetValue}",
-                "timestamp" => $"时间 {ResolveDateTimeInput(ResetOffsetTimestamp, ResetOffsetTimeText, "偏移量重置时间"):yyyy-MM-dd HH:mm:ss}（晚于分区最后一条消息时使用该分区末尾）",
-                _ => ResetOffsetStrategy
+                "earliest" => "执行时的最早可用偏移",
+                "latest" => "执行时的最新偏移",
+                "specific" => $"指定偏移 {offset}",
+                "timestamp" => $"本地时间 {timestamp:yyyy-MM-dd HH:mm:ss}（无匹配时使用该分区末尾）",
+                _ => throw new ArgumentException("不支持的重置策略。")
             };
-
-            var sampleLines = ConsumerGroupDetails
-                .Take(5)
-                .Select(d => $"  {d.TopicPartitionText}: 当前 {d.CurrentOffset}, Lag {d.Lag}, Owner {d.OwnerText}");
-
-            return
-                $"将对消费者组 '{SelectedConsumerGroup.GroupId}' 执行偏移量重置。\n" +
-                $"策略: {strategyText}\n" +
-                $"分区数: {ConsumerGroupDetails.Count}\n" +
-                $"涉及 Topic: {string.Join(", ", ConsumerGroupDetails.Select(d => d.Topic).Distinct())}\n\n" +
-                $"预览（前 5 个分区）:\n{string.Join("\n", sampleLines)}\n\n" +
-                "确认后将提交新的消费位点。若提交报错，请逐分区核对结果。";
+            var lines = details.Select(d => d.CurrentOffset.HasValue
+                ? $"重置  {d.TopicPartitionText}：当前 {d.CurrentOffset}，范围 [{d.LogStartOffset}, {d.LogEndOffset}]，{d.OffsetStatus}"
+                : $"排除  {d.TopicPartitionText}：未提交");
+            return $"消费者组：{groupId}\n策略：{strategyText}\n" +
+                $"重置 {targets.Count} 个分区，排除 {details.Count - targets.Count} 个未提交分区。\n" +
+                "以下水位为查询时快照，提交前将复查范围和位点。\n\n" + string.Join("\n", lines);
         }
 
         #endregion
