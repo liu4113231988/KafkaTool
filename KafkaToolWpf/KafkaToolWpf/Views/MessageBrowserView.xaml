@@ -125,6 +125,8 @@
                             Style="{StaticResource SecondaryActionButtonStyle}" ToolTip="导出当前页筛选后的消息"/>
                     <Button Command="{Binding BrowseResults.CopyMessageCommand}" Content="复制消息"
                             Style="{StaticResource SecondaryActionButtonStyle}" ToolTip="将所选消息复制为 JSON；也可在列表中按 Ctrl+C"/>
+                    <Button Command="{Binding BrowseResults.CopyFormattedJsonCommand}" Content="复制格式化 JSON"
+                            Style="{StaticResource SecondaryActionButtonStyle}" ToolTip="只复制所选消息的 JSON 正文，按层级缩进，不包含消息元数据"/>
                     <Button Command="{Binding BrowseResults.CopyToProducerCommand}" Content="复制到生产区"
                             Style="{StaticResource QuietButtonStyle}" Margin="0" ToolTip="替换生产区草稿，不会发送消息"/>
                 </StackPanel>

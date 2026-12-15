@@ -100,6 +100,38 @@ static class BrowseChecks
               !results.ExportCommand.CanExecute() && !results.CopyToProducerCommand.CanExecute(),
               "empty filter allowed a stale selection or action");
 
+        var jsonMessage = new MessageRecord { Topic = "logs", Value = "{\"设备\":{\"values\":[1,2]},\"note\":null}" };
+        var arrayMessage = new MessageRecord { Topic = "logs", Value = "[true,{\"x\":2}]" };
+        var literalNull = new MessageRecord { Topic = "logs", Value = "null" };
+        results.FilterText = null;
+        results.DisplayPage("logs", "json page", new[] { jsonMessage, arrayMessage, literalNull, msg, other });
+        results.CopyFormattedJsonCommand.Execute();
+        using (var data = JsonDocument.Parse(clipboard))
+            Check(clipboard.Contains("\n  \"设备\"") && clipboard.Contains("\n    \"values\"") &&
+                  data.RootElement.GetProperty("设备").GetProperty("values")[1].GetInt32() == 2 &&
+                  !data.RootElement.TryGetProperty("Topic", out _), "copy did not format standalone JSON body");
+        Check(jsonMessage.Value == "{\"设备\":{\"values\":[1,2]},\"note\":null}", "formatted copy changed stored message");
+        results.SelectedMessage = arrayMessage;
+        results.CopyFormattedJsonCommand.Execute();
+        Check(clipboard.StartsWith("[\n  true,") && results.Status.Contains("已复制"), "JSON array not formatted");
+        results.SelectedMessage = literalNull;
+        results.CopyFormattedJsonCommand.Execute();
+        Check(clipboard == "null", "valid JSON literal null was rejected");
+        results.SelectedMessage = msg;
+        results.CopyFormattedJsonCommand.Execute();
+        Check(clipboard == "null" && results.Status.Contains("为空"), "null message body overwrote clipboard");
+        results.SelectedMessage = other;
+        results.CopyFormattedJsonCommand.Execute();
+        Check(clipboard == "null" && results.Status.Contains("不是有效"), "invalid JSON overwrote clipboard");
+        results.SelectedMessage = jsonMessage;
+        clipboardBusy = true;
+        results.CopyFormattedJsonCommand.Execute();
+        Check(clipboard == "null" && results.Status.Contains("剪贴板"), "formatted copy hid clipboard failure");
+        clipboardBusy = false;
+        results.FilterText = "no row matches";
+        results.CopyFormattedJsonCommand.Execute();
+        Check(!results.CopyFormattedJsonCommand.CanExecute() && clipboard == "null", "formatted copy used a hidden row");
+
         stub.Resolved = new() { new(a, Offset.End), new(b, 17) };
         stub.Polls.Enqueue(record);
         KafkaService.ReadPage(client, targets, null, DateTime.Now, 1);

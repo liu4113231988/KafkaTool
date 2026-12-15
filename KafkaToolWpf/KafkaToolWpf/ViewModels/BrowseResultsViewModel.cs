@@ -4,6 +4,8 @@ using Prism.Commands;
 using Prism.Mvvm;
 using System;
 using System.Collections.Generic;
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -15,6 +17,11 @@ namespace KafkaToolWpf.ViewModels
     {
         internal const string IdleStatus = "输入 Topic 后读取消息。浏览不会加入消费者组，也不会提交位点。";
         private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+        private static readonly JsonSerializerOptions FormattedBodyJson = new()
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
+        };
         private readonly Action<MessageRecord> _loadProducerDraft;
         private readonly Action<string> _copyText;
         private IReadOnlyList<MessageRecord> _allMessages = Array.Empty<MessageRecord>();
@@ -84,6 +91,7 @@ namespace KafkaToolWpf.ViewModels
 
         public DelegateCommand ExportCommand { get; }
         public DelegateCommand CopyMessageCommand { get; }
+        public DelegateCommand CopyFormattedJsonCommand { get; }
         public DelegateCommand CopyToProducerCommand { get; }
         private bool HasVisibleSelection => !IsBusy && SelectedMessage != null && Messages.Contains(SelectedMessage);
 
@@ -93,6 +101,7 @@ namespace KafkaToolWpf.ViewModels
             _copyText = copyText;
             ExportCommand = new DelegateCommand(ExportMessages, () => !IsBusy && Messages.Count > 0);
             CopyMessageCommand = new DelegateCommand(CopyMessage, () => HasVisibleSelection);
+            CopyFormattedJsonCommand = new DelegateCommand(CopyFormattedJson, () => HasVisibleSelection);
             CopyToProducerCommand = new DelegateCommand(CopyToProducer, () => HasVisibleSelection);
         }
 
@@ -133,6 +142,7 @@ namespace KafkaToolWpf.ViewModels
         {
             ExportCommand.RaiseCanExecuteChanged();
             CopyMessageCommand.RaiseCanExecuteChanged();
+            CopyFormattedJsonCommand.RaiseCanExecuteChanged();
             CopyToProducerCommand.RaiseCanExecuteChanged();
         }
 
@@ -140,10 +150,38 @@ namespace KafkaToolWpf.ViewModels
         {
             if (!HasVisibleSelection) return;
 
+            TryCopyText(JsonSerializer.Serialize(SelectedMessage, IndentedJson), "已复制所选消息（JSON）。");
+        }
+
+        private void CopyFormattedJson()
+        {
+            if (!HasVisibleSelection) return;
+
+            var body = SelectedMessage.Value;
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                Status = "消息正文为空，未复制。";
+                return;
+            }
+
             try
             {
-                _copyText(JsonSerializer.Serialize(SelectedMessage, IndentedJson));
-                Status = "已复制所选消息（JSON）。";
+                using var document = JsonDocument.Parse(body);
+                var formatted = JsonSerializer.Serialize(document.RootElement, FormattedBodyJson);
+                TryCopyText(formatted, "已复制格式化后的 JSON 正文。");
+            }
+            catch (JsonException)
+            {
+                Status = "消息正文不是有效的 JSON，未复制。";
+            }
+        }
+
+        private void TryCopyText(string text, string successStatus)
+        {
+            try
+            {
+                _copyText(text);
+                Status = successStatus;
             }
             catch (ExternalException)
             {
