@@ -113,7 +113,7 @@ static class BrowseChecks
         Check(jsonMessage.Value == "{\"设备\":{\"values\":[1,2]},\"note\":null}", "formatted copy changed stored message");
         results.SelectedMessage = arrayMessage;
         results.CopyFormattedJsonCommand.Execute();
-        Check(clipboard.StartsWith("[\n  true,") && results.Status.Contains("已复制"), "JSON array not formatted");
+        Check(clipboard.Replace("\r\n", "\n").StartsWith("[\n  true,", StringComparison.Ordinal) && results.Status.Contains("已复制"), "JSON array not formatted");
         results.SelectedMessage = literalNull;
         results.CopyFormattedJsonCommand.Execute();
         Check(clipboard == "null", "valid JSON literal null was rejected");
