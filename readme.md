@@ -84,15 +84,17 @@ dotnet publish .\KafkaToolWpf\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win
 - 在“消费者组”页查看 group 列表与成员信息
 - 支持查看分区 Lag、ClientId、Host、Owner
 - 支持按 `earliest`、`latest`、`specific`、`timestamp` 预览并重置偏移量
-- 时间相关操作可直接在界面输入日期和时间
+- 时间按本机日期及 `HH:mm` / `HH:mm:ss` 输入。按时间重置时，超过某分区最后一条消息的时间将定位到该分区末尾。指定偏移量必须落在各目标分区的可用范围内。
+- 只对预览列出的目标分区执行重置；先校验全部目标后提交。提交不是跨分区事务，请勿对生产组做测试；提交报错需重新读取并核对每个分区。
 
 ### 4. 生产与浏览消息
 
 - 生产页支持 Topic、分区、Key、Headers、消息体输入
 - JSON 消息支持格式化和合法性校验
-- 浏览页支持按偏移量或按时间读取消息
-- 可指定临时浏览 Group，避免影响正式消费组
-- 可从浏览结果一键复制为生产模板，便于补发或回放
+- 浏览每页 1 至 1000 条，使用手动分区分配，不订阅消费组、不读取已提交位点、不自动提交。实时订阅仍是正常的消费组行为。
+- 留空分区时查询全部分区，起始偏移量对每个分区分别生效，未填则从各自最早可用位置开始。按时间浏览跳过没有匹配消息的分区。分区之间没有全局排序保证。
+- 只有显式指定分区、保持原查询条件时才可续读。过期偏移、部分查询失败、轮询超时会报错，不自动退回最早位置。
+- 导出当前筛选结果。JSON 的 `HeaderEntries` 按原顺序保留重复键、空值及原始字节（Base64）；CSV 是文本预览。消息 Key 和正文仍按字符串解码，并非二进制备份。墓碑消息或文本模板无法无损表示的 Headers 不允许直接复制。
 
 ## UI 设计约定
 
@@ -111,7 +113,7 @@ dotnet publish .\KafkaToolWpf\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win
 ## 已知限制
 
 - 当前消息体和 Header 仍以字符串为主，尚未内置 Avro / Protobuf / JSON Schema 解码
-- 连接回归通过真实 ViewModel 和 Prism 命令、模拟 Windows 控件及临时配置文件运行，不替代 Windows 界面和 Kafka 联调。运行方式：`dotnet run --project tests/ConnectionChecks -c Release`（.NET 8）。
+- 连接、浏览和重置回归使用真实 ViewModel、Prism 命令、模拟 Kafka 客户端、模拟 Windows 控件及临时文件，不替代 Windows 界面和 Kafka 联调。运行方式：`dotnet run --project tests/ConnectionChecks -c Release`（.NET 8）。
 - 日志能力目前聚焦客户端操作和异常定位，还没有独立日志查看界面
 
 ## 后续建议

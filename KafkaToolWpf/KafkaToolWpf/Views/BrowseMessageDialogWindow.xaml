@@ -44,8 +44,8 @@
                 <DataGridTextColumn Header="分区" Width="60" Binding="{Binding Partition}"/>
                 <DataGridTextColumn Header="偏移量" Width="80" Binding="{Binding Offset}"/>
                 <DataGridTextColumn Header="时间戳" Width="150" Binding="{Binding FormattedTimestamp}"/>
-                <DataGridTextColumn Header="Key" Width="120" Binding="{Binding Key}"/>
-                <DataGridTextColumn Header="Value" Width="*" Binding="{Binding Value}"/>
+                <DataGridTextColumn Header="Key" Width="120" Binding="{Binding Key, TargetNullValue=（null）}"/>
+                <DataGridTextColumn Header="Value" Width="*" Binding="{Binding Value, TargetNullValue=（null）}"/>
                 <DataGridTextColumn Header="Headers" Width="220" Binding="{Binding FormattedHeaders}"/>
             </DataGrid.Columns>
         </DataGrid>
@@ -54,11 +54,11 @@
                       AutomationProperties.Name="调整列表和消息预览高度"/>
         <TabControl Grid.Row="3" Padding="0" Style="{StaticResource WorkspaceTabs}">
             <TabItem Style="{StaticResource WorkspaceTabStyle}" Header="正文">
-                <TextBox Text="{Binding SelectedMessage.Value, Mode=OneWay, TargetNullValue=''}"
+                <TextBox Text="{Binding SelectedMessage.Value, Mode=OneWay, TargetNullValue=（null）}"
                          IsReadOnly="True" Style="{StaticResource EditorStyle}" Margin="0,8,0,0" AutomationProperties.Name="选中消息正文"/>
             </TabItem>
             <TabItem Style="{StaticResource WorkspaceTabStyle}" Header="Key">
-                <TextBox Text="{Binding SelectedMessage.Key, Mode=OneWay, TargetNullValue=''}"
+                <TextBox Text="{Binding SelectedMessage.Key, Mode=OneWay, TargetNullValue=（null）}"
                          IsReadOnly="True" Style="{StaticResource EditorStyle}" Margin="0,8,0,0" AutomationProperties.Name="选中消息 Key"/>
             </TabItem>
             <TabItem Style="{StaticResource WorkspaceTabStyle}" Header="Headers">

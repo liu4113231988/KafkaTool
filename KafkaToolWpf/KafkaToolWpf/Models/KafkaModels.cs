@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace KafkaToolWpf.Models
 {
@@ -93,6 +94,7 @@ namespace KafkaToolWpf.Models
 
     public class MessageRecord
     {
+        public const int MaxPageSize = 1000;
         public string Topic { get; set; }
         public int Partition { get; set; }
         public long Offset { get; set; }
@@ -100,13 +102,42 @@ namespace KafkaToolWpf.Models
         public string Value { get; set; }
         public long Timestamp { get; set; }
         public string TimestampType { get; set; }
-        public Dictionary<string, string> Headers { get; set; } = new();
-        public string FormattedTimestamp =>
-            DateTimeOffset.FromUnixTimeMilliseconds(Timestamp).LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff");
+        // Kafka headers are an ordered collection; keys may repeat and values may be null.
+        // The JSON export keeps the raw bytes (base64) as well as the text preview.
+        public List<KeyValuePair<string, byte[]>> HeaderEntries { get; set; } = new();
+        private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+        // Keep the legacy JSON field only where a dictionary can faithfully represent it.
+        public Dictionary<string, string> Headers
+        {
+            get
+            {
+                var values = new Dictionary<string, string>();
+                foreach (var entry in HeaderEntries)
+                {
+                    if (entry.Value == null || values.ContainsKey(entry.Key)) return null;
+                    try { values.Add(entry.Key, StrictUtf8.GetString(entry.Value)); }
+                    catch (DecoderFallbackException) { return null; }
+                }
+                return values;
+            }
+        }
+
+        public bool CanCopyToProducer => Value != null && Headers is { } values && values.All(h =>
+            !string.IsNullOrWhiteSpace(h.Key) && h.Key == h.Key.Trim() && !h.Key.Contains('=') &&
+            !h.Key.Contains('\r') && !h.Key.Contains('\n') && h.Value == h.Value.Trim() &&
+            !h.Value.Contains('\r') && !h.Value.Contains('\n'));
+        public string FormattedTimestamp => Timestamp is < 0 or > 253402300799999
+            ? "—" : DateTimeOffset.FromUnixTimeMilliseconds(Timestamp).LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff");
         public string FormattedHeaders =>
-            Headers == null || Headers.Count == 0
-                ? string.Empty
-                : string.Join("; ", Headers.Select(h => $"{h.Key}={h.Value}"));
+            string.Join("; ", HeaderEntries.Select(h => $"{h.Key}={FormatHeader(h.Value)}"));
+
+        private static string FormatHeader(byte[] bytes)
+        {
+            if (bytes == null) return "(null)";
+            try { return StrictUtf8.GetString(bytes); }
+            catch (DecoderFallbackException) { return $"base64:{Convert.ToBase64String(bytes)}"; }
+        }
     }
 
     public class ConnectionConfig

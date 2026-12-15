@@ -19,6 +19,7 @@ var directory = Directory.CreateTempSubdirectory("KafkaTool-checks-");
 try
 {
     var path = Path.Combine(directory.FullName, "connections.json");
+    BrowseChecks.Run(path);
     var dialogs = new TestDialogs();
     MainWindowViewModel Start() => new(null, dialogs, new NoLog(), path);
     var first = new ConnectionConfig { Name = "First", BootstrapServers = "a.invalid:9092" };

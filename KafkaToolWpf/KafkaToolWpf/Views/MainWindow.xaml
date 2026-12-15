@@ -384,7 +384,7 @@
                                     <ComboBox ItemsSource="{Binding ResetOffsetStrategyOptions}" SelectedValuePath="Key"
                                               DisplayMemberPath="Value" SelectedValue="{Binding ResetOffsetStrategy}"
                                               AutomationProperties.Name="重置策略"/>
-                                    <TextBox Text="{Binding ResetOffsetValue, TargetNullValue=''}" Tag="目标偏移量" Margin="0,5,0,0"
+                                    <TextBox Text="{Binding ResetOffsetValueText, UpdateSourceTrigger=PropertyChanged}" Tag="目标偏移量" Margin="0,5,0,0"
                                              AutomationProperties.Name="目标偏移量" ToolTip="指定偏移策略使用">
                                         <TextBox.Style>
                                             <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
@@ -478,7 +478,7 @@
             <!-- Message query: only the fields used by the active mode are editable. -->
             <TabItem Style="{StaticResource WorkspaceTabStyle}" Header="消息浏览" Tag="{x:Static md:PackIconKind.MessageTextOutline}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Style="{StaticResource PaneStyle}" MaxWidth="920" HorizontalAlignment="Stretch">
+                    <Border IsEnabled="{Binding IsBrowsing, Converter={StaticResource BoolToInverse}}" Style="{StaticResource PaneStyle}" MaxWidth="920" HorizontalAlignment="Stretch">
                         <StackPanel>
                             <TextBlock Text="读取历史消息" Style="{StaticResource SectionHeaderTextStyle}"/>
                             <TextBlock Text="按分区偏移量或时间定位；完整消息会在结果窗口打开。"
@@ -499,7 +499,7 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="读取条数" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                    <TextBox Text="{Binding BrowseCount}" AutomationProperties.Name="读取条数"/>
+                                    <TextBox Text="{Binding BrowseCountText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="读取条数" ToolTip="每次读取 1 至 1000 条"/>
                                 </StackPanel>
                             </Grid>
                             <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,1" Padding="0,16" Margin="0,6,0,16">
@@ -517,7 +517,7 @@
                                                 </Style>
                                             </StackPanel.Style>
                                             <TextBlock Text="分区（可选）" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                            <TextBox Width="124" Text="{Binding BrowsePartition, TargetNullValue=''}" AutomationProperties.Name="浏览分区"/>
+                                            <TextBox Width="124" Text="{Binding BrowsePartitionText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="浏览分区"/>
                                         </StackPanel>
                                         <StackPanel>
                                             <StackPanel.Style>
@@ -530,7 +530,7 @@
                                                 </Style>
                                             </StackPanel.Style>
                                             <TextBlock Text="起始偏移量（可选）" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                            <TextBox Width="156" Text="{Binding BrowseOffset, TargetNullValue=''}" AutomationProperties.Name="起始偏移量"/>
+                                            <TextBox Width="156" Text="{Binding BrowseOffsetText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="起始偏移量"/>
                                         </StackPanel>
                                         <StackPanel Margin="0,0,10,0">
                                             <StackPanel.Style>
@@ -567,7 +567,7 @@
                                 <Button Command="{Binding BrowseMessagesCommand}" Content="读取消息" Style="{StaticResource PrimaryActionButtonStyle}"/>
                                 <Button Command="{Binding ContinueBrowseMessagesCommand}" Content="继续读取下一页" Style="{StaticResource SecondaryActionButtonStyle}"/>
                             </WrapPanel>
-                            <TextBlock Text="按偏移量浏览时，留空分区可从所有分区读取。按时间浏览使用本机输入的日期和时间。"
+                            <TextBlock Text="留空分区时，起始偏移量应用于每个分区。仅指定分区后可续读。按时间定位使用本机时间。浏览不加入消费组，也不提交位点。"
                                        Style="{StaticResource StatusTextStyle}" Margin="0,10,0,0"/>
                         </StackPanel>
                     </Border>

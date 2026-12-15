@@ -36,9 +36,14 @@ namespace KafkaToolWpf.ViewModels
         private CancellationTokenSource _consumerCts;
         private CancellationTokenSource _clearCts;
         private SysTimer _tooltipTimer;
-        private List<MessageRecord> _lastBrowsedMessages = new();
-        private string _lastBrowseTopic;
-        private int? _lastBrowsePartition;
+        private sealed record BrowseCursor(string Topic, string Group, int Partition, long? Start, long Next);
+        private BrowseCursor _browseCursor;
+        private bool _isBrowsing;
+        public bool IsBrowsing
+        {
+            get => _isBrowsing;
+            private set => SetProperty(ref _isBrowsing, value);
+        }
 
         #region Connection
 
@@ -335,11 +340,18 @@ namespace KafkaToolWpf.ViewModels
             set => SetProperty(ref _resetOffsetStrategy, value);
         }
 
-        private long? _resetOffsetValue;
+        // Keep invalid text until validation; a failed WPF numeric conversion would
+        // otherwise leave a previously valid offset in the command parameter.
+        private string _resetOffsetValueText;
+        public string ResetOffsetValueText
+        {
+            get => _resetOffsetValueText;
+            set { if (SetProperty(ref _resetOffsetValueText, value)) RaisePropertyChanged(nameof(ResetOffsetValue)); }
+        }
         public long? ResetOffsetValue
         {
-            get => _resetOffsetValue;
-            set => SetProperty(ref _resetOffsetValue, value);
+            get => string.IsNullOrWhiteSpace(ResetOffsetValueText) ? null : long.TryParse(ResetOffsetValueText, out var n) ? n : -1;
+            set => ResetOffsetValueText = value?.ToString();
         }
 
         private DateTime _resetOffsetTimestamp = DateTime.Now.AddHours(-1);
@@ -385,25 +397,40 @@ namespace KafkaToolWpf.ViewModels
             set => SetProperty(ref _browseTopic, value);
         }
 
-        private int? _browsePartition;
+        private string _browsePartitionText;
+        public string BrowsePartitionText
+        {
+            get => _browsePartitionText;
+            set { if (SetProperty(ref _browsePartitionText, value)) RaisePropertyChanged(nameof(BrowsePartition)); }
+        }
         public int? BrowsePartition
         {
-            get => _browsePartition;
-            set => SetProperty(ref _browsePartition, value);
+            get => string.IsNullOrWhiteSpace(BrowsePartitionText) ? null : int.TryParse(BrowsePartitionText, out var n) ? n : -1;
+            set => BrowsePartitionText = value?.ToString();
         }
 
-        private long? _browseOffset;
+        private string _browseOffsetText;
+        public string BrowseOffsetText
+        {
+            get => _browseOffsetText;
+            set { if (SetProperty(ref _browseOffsetText, value)) RaisePropertyChanged(nameof(BrowseOffset)); }
+        }
         public long? BrowseOffset
         {
-            get => _browseOffset;
-            set => SetProperty(ref _browseOffset, value);
+            get => string.IsNullOrWhiteSpace(BrowseOffsetText) ? null : long.TryParse(BrowseOffsetText, out var n) ? n : -1;
+            set => BrowseOffsetText = value?.ToString();
         }
 
-        private int _browseCount = 10;
+        private string _browseCountText = "10";
+        public string BrowseCountText
+        {
+            get => _browseCountText;
+            set { if (SetProperty(ref _browseCountText, value)) RaisePropertyChanged(nameof(BrowseCount)); }
+        }
         public int BrowseCount
         {
-            get => _browseCount;
-            set => SetProperty(ref _browseCount, value);
+            get => int.TryParse(BrowseCountText, out var n) ? n : -1;
+            set => BrowseCountText = value.ToString();
         }
 
         private DateTime _browseTimestamp = DateTime.Now.AddHours(-1);
@@ -574,9 +601,7 @@ namespace KafkaToolWpf.ViewModels
             TotalLag = 0;
             ClusterInfo = null;
             ClusterStatus = "";
-            _lastBrowsedMessages.Clear();
-            _lastBrowseTopic = null;
-            _lastBrowsePartition = null;
+            _browseCursor = null;
             BrowseOffset = null;
             ConsumerMessage = ConsumerErrorMessage = ConsumerTooltipMsg = ProducerStatus = "";
             ConnectionStatus = CurrentConnection != null ? $"已选择 {CurrentConnection.Name}，尚未测试连接。"
@@ -713,12 +738,10 @@ namespace KafkaToolWpf.ViewModels
                 ValidateProducerPayload();
                 var headers = ParseProducerHeaders();
 
-                var useKey = !string.IsNullOrWhiteSpace(ProducerKey);
-
                 await _kafkaService.SendMessageAsync(
                     KafkaBootstrapServer,
                     ProducerTopic,
-                    useKey ? ProducerKey : null,
+                    ProducerKey,
                     ProducerMessage,
                     ProducerPartition,
                     headers,
@@ -1106,7 +1129,8 @@ namespace KafkaToolWpf.ViewModels
                     {
                         throw new Exception($"Headers 格式无效: {line}");
                     }
-                    headers[parts[0].Trim()] = parts[1].Trim();
+                    if (!headers.TryAdd(parts[0].Trim(), parts[1].Trim()))
+                        throw new ArgumentException("文本模板不支持重复的 Header 名称。");
                 }
             }
 
@@ -1306,48 +1330,60 @@ namespace KafkaToolWpf.ViewModels
 
         private async Task ResetConsumerGroupOffsetAsync()
         {
-            if (SelectedConsumerGroup == null || ConsumerGroupDetails.Count == 0) return;
+            var selected = SelectedConsumerGroup;
+            if (selected == null || ConsumerGroupDetails.Count == 0) return;
+            var details = ConsumerGroupDetails.ToList();
+            var strategy = ResetOffsetStrategy;
+            var offset = ResetOffsetValue;
+            var submitted = false;
 
             try
             {
-                var resetTimestamp = ResetOffsetStrategy == "timestamp"
+                if (details.Any(d => d.GroupId != selected.GroupId))
+                    throw new InvalidOperationException("分区与所选消费者组不一致，请重新加载。");
+                if (strategy == "specific" && (!offset.HasValue || offset.Value < 0))
+                    throw new ArgumentException("请填写非负的目标偏移量。");
+                var resetTimestamp = strategy == "timestamp"
                     ? ResolveDateTimeInput(ResetOffsetTimestamp, ResetOffsetTimeText, "偏移量重置时间")
                     : ResetOffsetTimestamp;
                 var preview = BuildResetOffsetPreview();
-                var result = MessageBox.Show(
-                    preview,
-                    "确认重置偏移量",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning);
+                var result = MessageBox.Show(preview, "确认重置偏移量",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
 
-                if (result != MessageBoxResult.Yes) return;
+                if (result != MessageBoxResult.Yes || selected != SelectedConsumerGroup ||
+                    !details.SequenceEqual(ConsumerGroupDetails)) return;
 
-                if (ResetOffsetStrategy == "timestamp")
+                if (strategy == "timestamp")
                 {
                     ResetOffsetTimestamp = resetTimestamp;
                     ResetOffsetTimeText = resetTimestamp.ToString("HH:mm:ss");
                 }
 
                 ConsumerGroupStatus = "正在重置偏移量...";
-                await _kafkaService.ResetConsumerGroupOffsetsAsync(
-                    KafkaBootstrapServer,
-                    SelectedConsumerGroup.GroupId,
-                    ConsumerGroupDetails.ToList(),
-                    ResetOffsetStrategy,
-                    ResetOffsetValue,
-                    resetTimestamp,
-                    cfg => ApplySaslConfig(cfg));
+                submitted = true;
+                if (!await _kafkaService.ResetConsumerGroupOffsetsAsync(
+                    KafkaBootstrapServer, selected.GroupId, details, strategy, offset, resetTimestamp, ApplySaslConfig))
+                    throw new InvalidOperationException("未确认重置成功。");
 
-                ConsumerGroupStatus = $"✓ 偏移量重置成功，请重新加载查看详情";
-                ConsumerGroupDetails.Clear();
-                TotalLag = 0;
-                _logger.Info($"消费者组偏移量重置成功: {SelectedConsumerGroup.GroupId}, strategy={ResetOffsetStrategy}。");
+                if (selected == SelectedConsumerGroup)
+                    ConsumerGroupStatus = $"✓ 消费者组 '{selected.GroupId}' 已重置，请重新加载查看详情";
+                _logger.Info($"消费者组偏移量重置成功: {selected.GroupId}, strategy={strategy}。");
             }
             catch (Exception ex)
             {
-                ConsumerGroupStatus = $"✗ 重置失败: {ex.Message}";
-                _logger.Error($"重置消费者组偏移量失败: {SelectedConsumerGroup?.GroupId}, strategy={ResetOffsetStrategy}。", ex);
-                MessageBox.Show($"重置偏移量失败: {ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+                var note = submitted ? "请重新加载并核对各分区实际位点后再试。" : "";
+                var error = $"重置 '{selected.GroupId}' 失败: {ex.Message} {note}";
+                if (selected == SelectedConsumerGroup) ConsumerGroupStatus = error;
+                _logger.Error($"重置消费者组偏移量失败: {selected.GroupId}, strategy={strategy}。", ex);
+                MessageBox.Show(error, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (submitted && selected == SelectedConsumerGroup)
+                {
+                    ConsumerGroupDetails.Clear();
+                    TotalLag = 0;
+                }
             }
         }
 
@@ -1375,98 +1411,86 @@ namespace KafkaToolWpf.ViewModels
 
         #region Message Browser
 
-        private async Task BrowseMessagesAsync()
+        private Task BrowseMessagesAsync() => ReadBrowserPageAsync(false);
+
+        private Task ContinueBrowseMessagesAsync() => ReadBrowserPageAsync(true);
+
+        private async Task ReadBrowserPageAsync(bool next)
         {
-            if (string.IsNullOrWhiteSpace(BrowseTopic))
+            if (IsBrowsing) return;
+            if (!next) _browseCursor = null;
+
+            var topic = BrowseTopic?.Trim();
+            var group = BrowseGroupId?.Trim();
+            var byTime = BrowseByTimestamp;
+            var count = BrowseCount;
+            int? partition = byTime ? null : BrowsePartition;
+            long? start = byTime ? null : BrowseOffset;
+            if (string.IsNullOrWhiteSpace(topic) || count is < 1 or > MessageRecord.MaxPageSize || partition < 0 || start < 0)
             {
-                MessageBox.Show("请输入要浏览的 Topic 名称", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("请填写 Topic，读取条数需为 1 至 1000，分区和偏移量需为非负整数。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
+            if (next)
+            {
+                var cursor = _browseCursor;
+                if (byTime || cursor == null || cursor.Topic != topic || cursor.Group != group ||
+                    cursor.Partition != partition || cursor.Start != start)
+                {
+                    MessageBox.Show("请先按指定分区读取消息，查询条件变化后需重新读取。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                start = cursor.Next;
+            }
+
+            IsBrowsing = true;
             try
             {
                 List<MessageRecord> messages;
-                var browseByTimestamp = BrowseByTimestamp;
-                int? partition = browseByTimestamp ? null : BrowsePartition;
-                if (browseByTimestamp)
+                if (byTime)
                 {
                     var browseTimestamp = ResolveDateTimeInput(BrowseTimestamp, BrowseTimeText, "消息浏览时间");
                     BrowseTimestamp = browseTimestamp;
                     BrowseTimeText = browseTimestamp.ToString("HH:mm:ss");
                     messages = await _kafkaService.ConsumeFromTimestampAsync(
-                        KafkaBootstrapServer, BrowseTopic, browseTimestamp, BrowseCount, BrowseGroupId, cfg =>
-                        {
-                            cfg.AutoOffsetReset = AutoOffsetReset.Earliest;
-                            ApplySaslConfig(cfg);
-                        });
+                        KafkaBootstrapServer, topic, browseTimestamp, count, group, ApplySaslConfig);
                 }
                 else
                 {
                     messages = await _kafkaService.BrowseMessagesAsync(
-                        KafkaBootstrapServer, BrowseTopic, partition, BrowseOffset, BrowseCount, BrowseGroupId, cfg =>
-                        {
-                            cfg.AutoOffsetReset = AutoOffsetReset.Earliest;
-                            ApplySaslConfig(cfg);
-                        });
+                        KafkaBootstrapServer, topic, partition, start, count, group, ApplySaslConfig);
                 }
 
                 if (messages.Count == 0)
                 {
-                    _logger.Info($"消息浏览未命中数据: topic={BrowseTopic}, partition={(BrowsePartition?.ToString() ?? "all")}。");
+                    _logger.Info($"消息浏览未命中数据: topic={topic}, partition={(partition?.ToString() ?? "all")}。");
                     MessageBox.Show("未找到消息", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
 
-                var param = new DialogParameters
-                {
-                    { "messages", messages },
-                    { "topic", BrowseTopic }
-                };
+                if (messages.Any(m => m.Topic != topic || m.Offset < 0 ||
+                    (partition.HasValue && m.Partition != partition) || m.Offset < start))
+                    throw new InvalidOperationException("结果与请求的 Topic、分区或偏移量不匹配。");
 
-                _lastBrowsedMessages = messages;
-                _lastBrowseTopic = BrowseTopic;
-                _lastBrowsePartition = partition;
-                if (_lastBrowsePartition == null)
-                {
-                    var partitions = messages.Select(m => m.Partition).Distinct().ToList();
-                    _lastBrowsePartition = partitions.Count == 1 ? partitions[0] : null;
-                }
-
+                // One page from a multi-partition query may happen to contain just
+                // one partition. It does not prove the other partitions are exhausted.
+                var cursor = partition.HasValue
+                    ? new BrowseCursor(topic, group, partition.Value, start, checked(messages.Max(m => m.Offset) + 1))
+                    : null;
+                var param = new DialogParameters { { "messages", messages }, { "topic", topic } };
                 var result = await _dialogService.ShowDialogAsync("BrowseMessageDialogWindow", param);
+                _browseCursor = cursor;
+                if (next) BrowseOffset = start;
                 ApplyBrowseDialogResult(result);
-                _logger.Info($"消息浏览成功: topic={BrowseTopic}, count={messages.Count}, byTimestamp={BrowseByTimestamp}。");
+                _logger.Info($"消息浏览成功: topic={topic}, count={messages.Count}, byTimestamp={byTime}。");
             }
             catch (Exception ex)
             {
-                _logger.Error($"消息浏览失败: topic={BrowseTopic}。", ex);
+                _logger.Error($"消息浏览失败: topic={topic}。", ex);
                 MessageBox.Show($"浏览消息失败: {ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
             }
-        }
-
-        private async Task ContinueBrowseMessagesAsync()
-        {
-            if (_lastBrowsedMessages == null || _lastBrowsedMessages.Count == 0 || string.IsNullOrWhiteSpace(_lastBrowseTopic))
-            {
-                MessageBox.Show("请先执行一次消息浏览。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            if (_lastBrowsePartition == null)
-            {
-                MessageBox.Show("当前浏览结果包含多个分区，请指定分区后再继续读取。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            var lastOffset = _lastBrowsedMessages
-                .Where(m => m.Partition == _lastBrowsePartition)
-                .Max(m => m.Offset);
-
-            BrowseTopic = _lastBrowseTopic;
-            BrowsePartition = _lastBrowsePartition;
-            BrowseOffset = lastOffset + 1;
-            BrowseByTimestamp = false;
-
-            await BrowseMessagesAsync();
+            finally { IsBrowsing = false; }
         }
 
         private void ApplyBrowseDialogResult(IDialogResult result)
@@ -1483,7 +1507,7 @@ namespace KafkaToolWpf.ViewModels
             }
 
             var message = result.Parameters.GetValue<MessageRecord>("message");
-            if (message == null)
+            if (message == null || !message.CanCopyToProducer)
             {
                 return;
             }
@@ -1504,8 +1528,8 @@ namespace KafkaToolWpf.ViewModels
             {
                 "earliest" => "最早可用偏移",
                 "latest" => "最新偏移",
-                "specific" => $"指定偏移 {ResetOffsetValue ?? 0}",
-                "timestamp" => $"时间 {ResolveDateTimeInput(ResetOffsetTimestamp, ResetOffsetTimeText, "偏移量重置时间"):yyyy-MM-dd HH:mm:ss}",
+                "specific" => $"指定偏移 {ResetOffsetValue}",
+                "timestamp" => $"时间 {ResolveDateTimeInput(ResetOffsetTimestamp, ResetOffsetTimeText, "偏移量重置时间"):yyyy-MM-dd HH:mm:ss}（晚于分区最后一条消息时使用该分区末尾）",
                 _ => ResetOffsetStrategy
             };
 
@@ -1519,7 +1543,7 @@ namespace KafkaToolWpf.ViewModels
                 $"分区数: {ConsumerGroupDetails.Count}\n" +
                 $"涉及 Topic: {string.Join(", ", ConsumerGroupDetails.Select(d => d.Topic).Distinct())}\n\n" +
                 $"预览（前 5 个分区）:\n{string.Join("\n", sampleLines)}\n\n" +
-                "确认后将立即提交新的消费位点。";
+                "确认后将提交新的消费位点。若提交报错，请逐分区核对结果。";
         }
 
         #endregion
@@ -1539,7 +1563,8 @@ namespace KafkaToolWpf.ViewModels
                 return date.Date;
             }
 
-            if (TimeSpan.TryParse(timeText, out var time))
+            if (TimeSpan.TryParseExact(timeText.Trim(), new[] { @"hh\:mm", @"hh\:mm\:ss" },
+                System.Globalization.CultureInfo.InvariantCulture, out var time))
             {
                 return date.Date.Add(time);
             }

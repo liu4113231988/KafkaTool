@@ -27,13 +27,6 @@ namespace KafkaToolWpf.Services
             return config;
         }
 
-        private AdminClientConfig BuildAdminConfigFromConsumer(ConsumerConfig consumerConfig)
-        {
-            var config = BuildAdminConfig(consumerConfig.BootstrapServers);
-            CopyClientConfigValues(consumerConfig, config);
-            return config;
-        }
-
         private AdminClientConfig BuildAdminConfig(string bootstrapServers, Action<AdminClientConfig> configAction = null)
         {
             var config = new AdminClientConfig { BootstrapServers = bootstrapServers };
@@ -445,124 +438,98 @@ namespace KafkaToolWpf.Services
 
         public Task<List<MessageRecord>> BrowseMessagesAsync(string bootstrapServers, string topic,
             int? partition, long? offset, int count, string groupId = null, Action<ConsumerConfig> configAction = null)
-        {
-            var consumerGroup = groupId ?? $"kafka-browse-{Guid.NewGuid():N}";
-            var config = BuildConsumerConfig(bootstrapServers, consumerGroup, configAction);
-            config.EnableAutoCommit = false;
-            config.AutoOffsetReset = AutoOffsetReset.Earliest;
-
-            using var consumer = new ConsumerBuilder<string, string>(config).Build();
-            var messages = new List<MessageRecord>();
-
-            if (partition.HasValue)
-            {
-                var tp = new TopicPartition(topic, partition.Value);
-                consumer.Assign(tp);
-                if (offset.HasValue)
-                    consumer.Seek(new TopicPartitionOffset(tp, offset.Value));
-
-                for (int i = 0; i < count; i++)
-                {
-                    try
-                    {
-                        var result = consumer.Consume(TimeSpan.FromSeconds(2));
-                        if (result == null || result.IsPartitionEOF) break;
-
-                        messages.Add(ToMessageRecord(result));
-                    }
-                    catch (ConsumeException) { break; }
-                }
-            }
-            else
-            {
-                consumer.Subscribe(topic);
-                for (int i = 0; i < count; i++)
-                {
-                    try
-                    {
-                        var result = consumer.Consume(TimeSpan.FromSeconds(2));
-                        if (result == null || result.IsPartitionEOF) break;
-
-                        messages.Add(ToMessageRecord(result));
-                    }
-                    catch (ConsumeException) { break; }
-                }
-            }
-
-            consumer.Close();
-            return Task.FromResult(messages);
-        }
+            => ReadPageAsync(bootstrapServers, topic, partition, offset, null, count, groupId, configAction);
 
         public Task<List<MessageRecord>> ConsumeFromTimestampAsync(string bootstrapServers, string topic,
             DateTime timestamp, int count, string groupId = null, Action<ConsumerConfig> configAction = null)
-        {
-            var consumerGroup = groupId ?? $"kafka-ts-{Guid.NewGuid():N}";
-            var config = BuildConsumerConfig(bootstrapServers, consumerGroup, configAction);
-            config.EnableAutoCommit = false;
-            config.AutoOffsetReset = AutoOffsetReset.Earliest;
+            => ReadPageAsync(bootstrapServers, topic, null, null, timestamp, count, groupId, configAction);
 
-            var adminConfig = BuildAdminConfigFromConsumer(config);
-            using var adminClient = new AdminClientBuilder(adminConfig).Build();
-            var metadata = adminClient.GetMetadata(topic, TimeSpan.FromSeconds(10));
-            var topicMeta = metadata.Topics.FirstOrDefault(t => t.Topic == topic);
-            if (topicMeta == null) return Task.FromResult(new List<MessageRecord>());
+        internal ConsumerConfig BuildBrowseConfig(string servers, string group, Action<ConsumerConfig> configure)
+        {
+            var config = BuildConsumerConfig(servers,
+                string.IsNullOrWhiteSpace(group) ? $"kafka-browse-{Guid.NewGuid():N}" : group.Trim(), configure);
+            // Assign explicit starts; never subscribe, consult stored group positions or commit offsets.
+            config.EnableAutoCommit = false;
+            config.EnableAutoOffsetStore = false;
+            config.AllowAutoCreateTopics = false;
+            config.AutoOffsetReset = AutoOffsetReset.Error;
+            config.EnablePartitionEof = true;
+            return config;
+        }
+
+        private Task<List<MessageRecord>> ReadPageAsync(string servers, string topic, int? partition, long? offset,
+            DateTime? timestamp, int count, string group, Action<ConsumerConfig> configure)
+        {
+            if (string.IsNullOrWhiteSpace(topic) || count is < 1 or > MessageRecord.MaxPageSize || partition < 0 || offset < 0)
+                throw new ArgumentException("请提供 Topic、1 至 1000 条的读取数量及非负的分区和偏移量。");
+            var config = BuildBrowseConfig(servers, group, configure);
+            return Task.Run(() =>
+            {
+                using var consumer = new ConsumerBuilder<string, string>(config).Build();
+                // Reuse the exact security configuration. Cluster-wide metadata avoids
+                // auto-creating a mistyped topic on a broker that allows creation.
+                using var admin = new DependentAdminClientBuilder(consumer.Handle).Build();
+                var metadata = admin.GetMetadata(TimeSpan.FromSeconds(10));
+                var info = metadata.Topics.FirstOrDefault(t => t.Topic == topic);
+                if (info == null || info.Error.IsError)
+                    throw new InvalidOperationException($"Topic '{topic}' 不存在或不可访问：{info?.Error.Reason}");
+                var partitions = info.Partitions.Where(p => !partition.HasValue || p.PartitionId == partition).ToList();
+                if (partitions.Count == 0 || partitions.Any(p => p.Error.IsError))
+                    throw new InvalidOperationException("请求的分区不存在或元数据不可用。");
+
+                var targets = partitions.Select(p => new TopicPartition(topic, p.PartitionId)).ToList();
+                var page = ReadPage(consumer, targets, offset, timestamp, count);
+                consumer.Close();
+                return page;
+            });
+        }
+
+        internal static List<MessageRecord> ReadPage(IConsumer<string, string> consumer, List<TopicPartition> targets,
+            long? offset, DateTime? timestamp, int count)
+        {
+            List<TopicPartitionOffset> assignments;
+            if (timestamp.HasValue)
+            {
+                var start = new Timestamp(timestamp.Value);
+                var resolved = consumer.OffsetsForTimes(
+                    targets.Select(tp => new TopicPartitionTimestamp(tp, start)), TimeSpan.FromSeconds(10));
+                var missing = targets.ToHashSet();
+                if (resolved.Any(r => !missing.Remove(r.TopicPartition) ||
+                    (r.Offset.Value < 0 && r.Offset != Offset.End)) || missing.Count != 0)
+                    throw new InvalidOperationException("时间定位未返回全部分区的有效偏移量。");
+                // Offset.End means that no records reach the timestamp, not "wait for the next record".
+                assignments = resolved.Where(r => r.Offset != Offset.End).ToList();
+            }
+            else
+            {
+                var start = offset.HasValue ? new Offset(offset.Value) : Offset.Beginning;
+                assignments = targets.Select(tp => new TopicPartitionOffset(tp, start)).ToList();
+            }
 
             var messages = new List<MessageRecord>();
-            using var consumer = new ConsumerBuilder<string, string>(config).Build();
-            var assignments = new List<TopicPartitionOffset>();
-
-            foreach (var p in topicMeta.Partitions)
-            {
-                var tp = new TopicPartition(topic, p.PartitionId);
-                var tsOffset = new Timestamp(timestamp);
-
-                try
-                {
-                    var offsets = consumer.OffsetsForTimes(
-                        new[] { new TopicPartitionTimestamp(tp, tsOffset) },
-                        TimeSpan.FromSeconds(10));
-
-                    if (offsets.Count > 0 && offsets[0].Offset != Offset.Unset)
-                    {
-                        assignments.Add(new TopicPartitionOffset(offsets[0].TopicPartition, offsets[0].Offset));
-                    }
-                }
-                catch
-                {
-                    // Skip partitions that can't be offset-seeked
-                }
-            }
-
-            if (assignments.Count == 0)
-            {
-                consumer.Close();
-                return Task.FromResult(messages);
-            }
-
+            if (assignments.Count == 0) return messages;
             consumer.Assign(assignments);
-
-            int emptyPolls = 0;
-            int maxEmptyPolls = Math.Max(assignments.Count * 3, 6);
-
-            while (messages.Count < count && emptyPolls < maxEmptyPolls)
+            var pending = assignments.Select(a => a.TopicPartition).ToHashSet();
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            var limit = TimeSpan.FromSeconds(15);
+            while (messages.Count < count && pending.Count > 0)
             {
-                try
+                var remaining = limit - elapsed.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                    throw new TimeoutException("读取超时，未确认全部分区的读取结果，请重试或缩小范围。");
+                var result = consumer.Consume(remaining);
+                if (result == null)
+                    throw new TimeoutException("读取超时，无法确认是否有消息，请重试。");
+                if (result.IsPartitionEOF)
                 {
-                    var result = consumer.Consume(TimeSpan.FromSeconds(2));
-                    if (result == null || result.IsPartitionEOF)
-                    {
-                        emptyPolls++;
-                        continue;
-                    }
-
-                    messages.Add(ToMessageRecord(result));
-                    emptyPolls = 0;
+                    pending.Remove(result.TopicPartition);
+                    continue;
                 }
-                catch (ConsumeException) { break; }
+                // Once a partition reached EOF, don't mix later arrivals into this page.
+                if (pending.Contains(result.TopicPartition))
+                    messages.Add(ToMessageRecord(result));
             }
-
-            consumer.Close();
-            return Task.FromResult(messages);
+            return messages;
         }
 
         public async Task<bool> SendMessageAsync(string bootstrapServers, string topic, string key, string value,
@@ -573,7 +540,7 @@ namespace KafkaToolWpf.Services
 
             var msg = new Message<string, string>
             {
-                Key = key ?? string.Empty,
+                Key = key,
                 Value = value ?? string.Empty
             };
 
@@ -635,15 +602,10 @@ namespace KafkaToolWpf.Services
                 .Select(p => new TopicPartition(topic, p.PartitionId))
                 .ToList();
 
-            var targetOffset = offset ?? 0L;
-            var offsetsToCommit = new List<TopicPartitionOffset>(topicPartitions.Count);
-
-            foreach (var tp in topicPartitions)
-            {
-                offsetsToCommit.Add(new TopicPartitionOffset(tp, new Offset(targetOffset)));
-            }
-
-            consumer.Commit(offsetsToCommit);
+            if (!offset.HasValue || offset < 0) throw new ArgumentException("请指定非负的偏移量。");
+            if (topicMeta.Error.IsError || topicPartitions.Count == 0 || topicMeta.Partitions.Any(p => p.Error.IsError))
+                throw new InvalidOperationException("分区元数据不完整，未提交。");
+            CommitReset(consumer, topicPartitions, "specific", offset, null);
             consumer.Close();
             return Task.FromResult(true);
         }
@@ -651,49 +613,68 @@ namespace KafkaToolWpf.Services
         public Task<bool> ResetConsumerGroupOffsetsAsync(string bootstrapServers, string groupId, List<ConsumerGroupDetail> details,
             string strategy, long? offset, DateTime? timestamp, Action<AdminClientConfig> configAction = null)
         {
-            if (details == null || details.Count == 0)
-            {
-                return Task.FromResult(false);
-            }
+            if (string.IsNullOrWhiteSpace(groupId) || details == null || details.Count == 0 ||
+                details.Any(d => d == null || d.GroupId != groupId || string.IsNullOrWhiteSpace(d.Topic) || d.Partition < 0))
+                throw new ArgumentException("消费者组或分区列表不匹配。");
+            var targets = details.Select(d => new TopicPartition(d.Topic, d.Partition)).ToList();
+            if (targets.Distinct().Count() != targets.Count)
+                throw new ArgumentException("重置列表中存在重复分区。");
 
             var adminConfig = BuildAdminConfig(bootstrapServers, configAction);
-            var consumerConfig = BuildConsumerConfigFromAdmin(adminConfig, groupId, cfg =>
+            var config = BuildConsumerConfigFromAdmin(adminConfig, groupId, cfg =>
             {
                 cfg.EnableAutoCommit = false;
-                cfg.AutoOffsetReset = AutoOffsetReset.Earliest;
+                cfg.EnableAutoOffsetStore = false;
+                cfg.AllowAutoCreateTopics = false;
             });
-
-            using var consumer = new ConsumerBuilder<Ignore, Ignore>(consumerConfig).Build();
-            var offsetsToCommit = new List<TopicPartitionOffset>(details.Count);
-
-            foreach (var detail in details)
+            return Task.Run(() =>
             {
-                var tp = new TopicPartition(detail.Topic, detail.Partition);
-                long targetOffset;
-                switch (strategy)
-                {
-                    case "earliest":
-                        targetOffset = consumer.QueryWatermarkOffsets(tp, TimeSpan.FromSeconds(10)).Low;
-                        break;
-                    case "latest":
-                        targetOffset = consumer.QueryWatermarkOffsets(tp, TimeSpan.FromSeconds(10)).High;
-                        break;
-                    case "specific":
-                        targetOffset = offset ?? 0L;
-                        break;
-                    case "timestamp":
-                        targetOffset = ResolveOffsetByTimestamp(consumer, tp, timestamp);
-                        break;
-                    default:
-                        throw new Exception($"Unsupported reset strategy: {strategy}");
-                }
+                using var consumer = new ConsumerBuilder<Ignore, Ignore>(config).Build();
+                CommitReset(consumer, targets, strategy, offset, timestamp);
+                consumer.Close();
+                return true;
+            });
+        }
 
-                offsetsToCommit.Add(new TopicPartitionOffset(tp, new Offset(targetOffset)));
+        internal static void CommitReset(IConsumer<Ignore, Ignore> consumer, List<TopicPartition> targets,
+            string strategy, long? offset, DateTime? timestamp)
+        {
+            if (strategy == "specific" && (!offset.HasValue || offset.Value < 0))
+                throw new ArgumentException("请指定非负的偏移量。");
+            var resolved = new Dictionary<TopicPartition, Offset>();
+            if (strategy == "timestamp")
+            {
+                if (!timestamp.HasValue) throw new ArgumentException("请指定时间。");
+                var time = new Timestamp(timestamp.Value);
+                var offsets = consumer.OffsetsForTimes(targets.Select(t => new TopicPartitionTimestamp(t, time)),
+                    TimeSpan.FromSeconds(10));
+                foreach (var row in offsets)
+                {
+                    if ((row.Offset.Value < 0 && row.Offset != Offset.End) || !resolved.TryAdd(row.TopicPartition, row.Offset))
+                        throw new InvalidOperationException("时间定位返回了无效偏移量。");
+                }
+                if (resolved.Count != targets.Count || targets.Any(t => !resolved.ContainsKey(t)))
+                    throw new InvalidOperationException("时间定位返回的分区不完整。");
             }
 
-            consumer.Commit(offsetsToCommit);
-            consumer.Close();
-            return Task.FromResult(true);
+            // Don't start a commit until every target has a concrete, valid position.
+            var positions = new List<TopicPartitionOffset>();
+            foreach (var tp in targets)
+            {
+                var bounds = consumer.QueryWatermarkOffsets(tp, TimeSpan.FromSeconds(10));
+                long position = strategy switch
+                {
+                    "earliest" => bounds.Low.Value,
+                    "latest" => bounds.High.Value,
+                    "specific" => offset.Value,
+                    "timestamp" => resolved[tp] == Offset.End ? bounds.High.Value : resolved[tp].Value,
+                    _ => throw new ArgumentException("不支持的重置策略。")
+                };
+                if (bounds.Low.Value < 0 || position < bounds.Low.Value || position > bounds.High.Value)
+                    throw new InvalidOperationException($"{tp} 的目标位点超出可用范围，未提交。");
+                positions.Add(new TopicPartitionOffset(tp, position));
+            }
+            consumer.Commit(positions);
         }
 
         private static MessageRecord ToMessageRecord(ConsumeResult<string, string> result)
@@ -703,15 +684,13 @@ namespace KafkaToolWpf.Services
                 Topic = result.Topic,
                 Partition = result.Partition,
                 Offset = result.Offset.Value,
-                Key = result.Message.Key ?? "",
-                Value = result.Message.Value ?? "",
+                Key = result.Message.Key,
+                Value = result.Message.Value,
                 Timestamp = result.Message.Timestamp.UnixTimestampMs,
                 TimestampType = result.Message.Timestamp.Type.ToString(),
-                Headers = result.Message.Headers?
-                    .Select(h => new { h.Key, Value = h.GetValueBytes() })
-                    .Where(h => h.Value != null)
-                    .ToDictionary(h => h.Key, h => System.Text.Encoding.UTF8.GetString(h.Value))
-                    ?? new Dictionary<string, string>()
+                HeaderEntries = result.Message.Headers?
+                    .Select(h => new KeyValuePair<string, byte[]>(h.Key, h.GetValueBytes())).ToList()
+                    ?? new List<KeyValuePair<string, byte[]>>()
             };
         }
 
@@ -720,25 +699,6 @@ namespace KafkaToolWpf.Services
             return topicPartitions?
                 .Select(tp => $"{tp.Topic}[{tp.Partition}]")
                 .ToList() ?? new List<string>();
-        }
-
-        private static long ResolveOffsetByTimestamp(IConsumer<Ignore, Ignore> consumer, TopicPartition topicPartition, DateTime? timestamp)
-        {
-            if (timestamp == null)
-            {
-                throw new Exception("Timestamp reset strategy requires a timestamp value.");
-            }
-
-            var result = consumer.OffsetsForTimes(
-                new[] { new TopicPartitionTimestamp(topicPartition, new Timestamp(timestamp.Value)) },
-                TimeSpan.FromSeconds(10));
-
-            if (result.Count == 0 || result[0].Offset == Offset.Unset)
-            {
-                return consumer.QueryWatermarkOffsets(topicPartition, TimeSpan.FromSeconds(10)).High;
-            }
-
-            return result[0].Offset.Value;
         }
     }
 }
