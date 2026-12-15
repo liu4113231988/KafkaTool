@@ -1377,22 +1377,27 @@ namespace KafkaToolWpf.ViewModels
         {
             if (SelectedConsumerGroup == null || ConsumerGroupDetails.Count == 0) return;
 
-            var preview = BuildResetOffsetPreview();
-            var result = MessageBox.Show(
-                preview,
-                "确认重置偏移量",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-
-            if (result == MessageBoxResult.No) return;
-
-            var resetTimestamp = ResolveDateTimeInput(ResetOffsetTimestamp, ResetOffsetTimeText, "偏移量重置时间");
-            ResetOffsetTimestamp = resetTimestamp;
-            ResetOffsetTimeText = resetTimestamp.ToString("HH:mm:ss");
-
-            ConsumerGroupStatus = "正在重置偏移量...";
             try
             {
+                var resetTimestamp = ResetOffsetStrategy == "timestamp"
+                    ? ResolveDateTimeInput(ResetOffsetTimestamp, ResetOffsetTimeText, "偏移量重置时间")
+                    : ResetOffsetTimestamp;
+                var preview = BuildResetOffsetPreview();
+                var result = MessageBox.Show(
+                    preview,
+                    "确认重置偏移量",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+
+                if (result != MessageBoxResult.Yes) return;
+
+                if (ResetOffsetStrategy == "timestamp")
+                {
+                    ResetOffsetTimestamp = resetTimestamp;
+                    ResetOffsetTimeText = resetTimestamp.ToString("HH:mm:ss");
+                }
+
+                ConsumerGroupStatus = "正在重置偏移量...";
                 await _kafkaService.ResetConsumerGroupOffsetsAsync(
                     KafkaBootstrapServer,
                     SelectedConsumerGroup.GroupId,
@@ -1450,12 +1455,13 @@ namespace KafkaToolWpf.ViewModels
             try
             {
                 List<MessageRecord> messages;
-                var browseTimestamp = ResolveDateTimeInput(BrowseTimestamp, BrowseTimeText, "消息浏览时间");
-                BrowseTimestamp = browseTimestamp;
-                BrowseTimeText = browseTimestamp.ToString("HH:mm:ss");
-
-                if (BrowseByTimestamp)
+                var browseByTimestamp = BrowseByTimestamp;
+                int? partition = browseByTimestamp ? null : BrowsePartition;
+                if (browseByTimestamp)
                 {
+                    var browseTimestamp = ResolveDateTimeInput(BrowseTimestamp, BrowseTimeText, "消息浏览时间");
+                    BrowseTimestamp = browseTimestamp;
+                    BrowseTimeText = browseTimestamp.ToString("HH:mm:ss");
                     messages = await _kafkaService.ConsumeFromTimestampAsync(
                         KafkaBootstrapServer, BrowseTopic, browseTimestamp, BrowseCount, BrowseGroupId, cfg =>
                         {
@@ -1466,7 +1472,7 @@ namespace KafkaToolWpf.ViewModels
                 else
                 {
                     messages = await _kafkaService.BrowseMessagesAsync(
-                        KafkaBootstrapServer, BrowseTopic, BrowsePartition, BrowseOffset, BrowseCount, BrowseGroupId, cfg =>
+                        KafkaBootstrapServer, BrowseTopic, partition, BrowseOffset, BrowseCount, BrowseGroupId, cfg =>
                         {
                             cfg.AutoOffsetReset = AutoOffsetReset.Earliest;
                             ApplySaslConfig(cfg);
@@ -1488,7 +1494,7 @@ namespace KafkaToolWpf.ViewModels
 
                 _lastBrowsedMessages = messages;
                 _lastBrowseTopic = BrowseTopic;
-                _lastBrowsePartition = BrowsePartition;
+                _lastBrowsePartition = partition;
                 if (_lastBrowsePartition == null)
                 {
                     var partitions = messages.Select(m => m.Partition).Distinct().ToList();

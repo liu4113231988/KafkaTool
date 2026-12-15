@@ -37,7 +37,7 @@
             <ListBox Grid.Row="1" ItemsSource="{Binding Connections}" 
                      SelectedItem="{Binding SelectedConnection}" DisplayMemberPath="Name"/>
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0 5 0 0">
-                <Button Command="{Binding DeleteConnectionCommand}" Content="删除选中" Style="{StaticResource SecondaryActionButtonStyle}" Width="92"/>
+                <Button Command="{Binding DeleteConnectionCommand}" Content="删除选中" Style="{StaticResource DangerActionButtonStyle}" Width="92"/>
                 <Button Command="{Binding DuplicateConnectionCommand}" Content="复制为新建" Style="{StaticResource SecondaryActionButtonStyle}" Width="100"/>
             </StackPanel>
         </Grid>

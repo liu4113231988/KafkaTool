@@ -33,7 +33,7 @@ dotnet run --project .\KafkaToolWpf\KafkaToolWpf\KafkaToolWpf.csproj
 
 项目主程序位于：
 
-- [KafkaToolWpf.csproj](/D:/workingfold/KafkaTool/KafkaToolWpf/KafkaToolWpf/KafkaToolWpf.csproj)
+- [KafkaToolWpf.csproj](KafkaToolWpf/KafkaToolWpf/KafkaToolWpf.csproj)
 
 当前项目已开启：
 
@@ -88,12 +88,16 @@ dotnet publish .\KafkaToolWpf\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win
 
 ## UI 设计约定
 
-主界面已统一为可扩展的区块式布局：
+保留 WPF、Prism 和现有的开源 Material Design 控件库。交互布局、应用色板及控件样式在 XAML 层统一，不需要迁移 Kafka 服务。
 
-- 顶部固定连接栏
-- 各页使用统一卡片区块承载功能
-- 参数输入、状态提示、执行按钮采用统一风格
-- 后续新增功能建议优先放入对应页签的新卡片区块，而不是继续追加零散弹窗
+- 顶部固定连接栏；生产和实时消费并排，拖动中间分隔条可调整宽度。消息编辑区和消费日志各自滚动，不会把操作按钮推出可视区域。
+- Topic 和消费者组页的列表与详情可拖动调整；Topic 筛选随输入更新，无详情时有明确提示。删除和偏移量重置有独立的风险样式，原确认流程保留。
+- 消息浏览按读取模式显示输入字段；结果选中一行后，可在下方分开查看和复制完整正文、Key、Headers。
+- 集群页将 Controller、Broker、Topic 等摘要和 Broker 表格分开呈现。
+
+### Windows 界面验收
+
+用 Windows 10/11 启动，在窗口最小尺寸及常用 DPI 下核对键盘切换页签、拖动分隔条、按钮和提示不被截断。使用测试集群核对：生产后可同时看到消费结果；Topic 过滤与详情不串；偏移量和时间模式切换后，只校验当前模式的参数；消息结果支持长文本预览与复制。删除和重置只在测试集群确认行为。
 
 ## 已知限制
 
