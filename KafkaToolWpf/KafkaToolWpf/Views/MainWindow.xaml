@@ -45,13 +45,15 @@
                     <Border Width="1" Background="{StaticResource FieldBorderBrush}" Margin="18,1,0,1"/>
                 </StackPanel>
                 <ComboBox Grid.Column="1" ItemsSource="{Binding Connections}" SelectedItem="{Binding CurrentConnection}"
+                          IsEnabled="{Binding CanChangeConnection}" IsSynchronizedWithCurrentItem="False"
                           DisplayMemberPath="Name" AutomationProperties.Name="当前连接" ToolTip="当前连接"/>
                 <TextBlock Grid.Column="2" Text="Broker" Margin="18,0,8,0" Style="{StaticResource FieldLabelTextStyle}"/>
-                <TextBox Grid.Column="3" Text="{Binding KafkaBootstrapServer}" FontFamily="{StaticResource CodeFont}"
+                <TextBox Grid.Column="3" Text="{Binding KafkaBootstrapServer, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding CanChangeConnection, Converter={StaticResource BoolToInverse}}" FontFamily="{StaticResource CodeFont}"
                          AutomationProperties.Name="Broker 地址" ToolTip="Broker 地址，例如 localhost:9092"/>
                 <Button Grid.Column="4" Command="{Binding TestConnectionCommand}" Content="测试连接"
                         Style="{StaticResource SecondaryActionButtonStyle}" Margin="12,0,0,0"/>
-                <Button Grid.Column="5" Command="{Binding ManageConnectionsCommand}" Content="连接管理"
+                <Button Grid.Column="5" Command="{Binding ManageConnectionsCommand}" IsEnabled="{Binding CanChangeConnection}" Content="连接管理"
+                        ToolTipService.ShowOnDisabled="True" ToolTip="操作进行中请等待完成；订阅期间需先取消订阅再切换连接。"
                         Style="{StaticResource QuietButtonStyle}" Margin="4,0,0,0"/>
             </Grid>
         </Border>

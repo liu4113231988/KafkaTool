@@ -1,15 +1,12 @@
 using Confluent.Kafka;
-using KafkaToolWpf.Helpers;
 using KafkaToolWpf.Models;
 using KafkaToolWpf.Services;
 using Prism.Commands;
 using Prism.Dialogs;
 using Prism.Mvvm;
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -26,10 +23,11 @@ namespace KafkaToolWpf.ViewModels
     public partial class MainWindowViewModel : BindableBase
     {
         private const int MaxConsumerMessageChars = 50000;
-        private static readonly string ConnectionStorePath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KafkaTool",
-            "connections.json");
+        private readonly string _connectionStorePath;
+        private bool _storeUnreadable;
+        private int _activeOperations;
+        private bool _refreshingProfiles;
+        public bool CanChangeConnection => _activeOperations == 0;
 
         private readonly IKafkaService _kafkaService;
         private readonly IDialogService _dialogService;
@@ -44,18 +42,25 @@ namespace KafkaToolWpf.ViewModels
 
         #region Connection
 
-        private string _kafkaBootstrapServer = "localhost:9092";
+        private string _kafkaBootstrapServer = "";
         public string KafkaBootstrapServer
         {
             get => _kafkaBootstrapServer;
-            set => SetProperty(ref _kafkaBootstrapServer, value);
+            set
+            {
+                if (!CanChangeConnection || !SetProperty(ref _kafkaBootstrapServer, value)) return;
+                // A manually entered endpoint must never inherit another cluster's credentials.
+                if (CurrentConnection != null && value != CurrentConnection.BootstrapServers)
+                    SetProperty(ref _currentConnection, null, nameof(CurrentConnection));
+                ResetClusterState();
+            }
         }
 
         private ObservableCollection<ConnectionConfig> _connections = new();
         public ObservableCollection<ConnectionConfig> Connections
         {
             get => _connections;
-            set => SetProperty(ref _connections, value);
+            private set => SetProperty(ref _connections, value);
         }
 
         private ConnectionConfig _currentConnection;
@@ -64,9 +69,11 @@ namespace KafkaToolWpf.ViewModels
             get => _currentConnection;
             set
             {
+                if (_refreshingProfiles || !CanChangeConnection || ReferenceEquals(value, _currentConnection)) return;
+                if (value != null && !Connections.Contains(value)) return;
                 SetProperty(ref _currentConnection, value);
-                if (value != null)
-                    KafkaBootstrapServer = value.BootstrapServers;
+                SetProperty(ref _kafkaBootstrapServer, value?.BootstrapServers ?? "", nameof(KafkaBootstrapServer));
+                ResetClusterState();
             }
         }
 
@@ -206,7 +213,11 @@ namespace KafkaToolWpf.ViewModels
         public TopicInfo SelectedTopic
         {
             get => _selectedTopic;
-            set => SetProperty(ref _selectedTopic, value);
+            set
+            {
+                if (!SetProperty(ref _selectedTopic, value)) return;
+                ClearTopicDetail();
+            }
         }
 
         private string _topicFilter;
@@ -287,7 +298,13 @@ namespace KafkaToolWpf.ViewModels
         public ConsumerGroupInfo SelectedConsumerGroup
         {
             get => _selectedConsumerGroup;
-            set => SetProperty(ref _selectedConsumerGroup, value);
+            set
+            {
+                if (!SetProperty(ref _selectedConsumerGroup, value)) return;
+                ConsumerGroupDetails.Clear();
+                TotalLag = 0;
+                ConsumerGroupStatus = "";
+            }
         }
 
         private ObservableCollection<ConsumerGroupDetail> _consumerGroupDetails = new();
@@ -464,7 +481,12 @@ namespace KafkaToolWpf.ViewModels
         #endregion
 
         public MainWindowViewModel(IKafkaService kafkaService, IDialogService dialogService, IAppLogger logger)
+            : this(kafkaService, dialogService, logger, ConnectionStore.LocalPath) { }
+
+        internal MainWindowViewModel(IKafkaService kafkaService, IDialogService dialogService, IAppLogger logger,
+            string connectionStorePath)
         {
+            _connectionStorePath = connectionStorePath;
             _kafkaService = kafkaService;
             _dialogService = dialogService;
             _logger = logger;
@@ -475,34 +497,31 @@ namespace KafkaToolWpf.ViewModels
             IsConsuming = false;
 
             LoadConnectionsFromDisk();
-            EnsureDefaultConnection();
-            Connections.CollectionChanged += Connections_CollectionChanged;
-            CurrentConnection = Connections[0];
 
             // Init commands
-            SendMessageCommand = new AsyncDelegateCommand(SendMessageAsync);
+            SendMessageCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(SendMessageAsync));
             FormatProducerJsonCommand = new DelegateCommand(FormatProducerJson);
             ValidateProducerPayloadCommand = new DelegateCommand(ValidateProducerPayloadFromUi);
-            SubscribeMessageCommand = new AsyncDelegateCommand<TextBox>(SubscribeMessageAsync);
+            SubscribeMessageCommand = new AsyncDelegateCommand<TextBox>(tb => RunOnConnectionAsync(() => SubscribeMessageAsync(tb)));
             CancelSubscribeCommand = new DelegateCommand(CancelSubscribe);
             WindowClosingCommand = new DelegateCommand(WindowClosing);
-            AcquireTopicListCommand = new AsyncDelegateCommand(AcquireTopicListAsync);
-            RefreshTopicListCommand = new AsyncDelegateCommand(RefreshTopicListAsync);
-            CreateTopicCommand = new AsyncDelegateCommand(CreateTopicAsync);
-            DeleteTopicCommand = new AsyncDelegateCommand(DeleteTopicAsync);
-            ViewTopicDetailCommand = new AsyncDelegateCommand(ViewTopicDetailAsync);
-            SaveTopicConfigsCommand = new AsyncDelegateCommand(SaveTopicConfigsAsync);
-            ExpandTopicPartitionsCommand = new AsyncDelegateCommand(ExpandTopicPartitionsAsync);
-            RefreshConsumerGroupsCommand = new AsyncDelegateCommand(RefreshConsumerGroupsAsync);
-            ViewConsumerGroupDetailCommand = new AsyncDelegateCommand(ViewConsumerGroupDetailAsync);
-            DeleteConsumerGroupCommand = new AsyncDelegateCommand(DeleteConsumerGroupAsync);
-            ResetConsumerGroupOffsetCommand = new AsyncDelegateCommand(ResetConsumerGroupOffsetAsync);
-            RefreshClusterInfoCommand = new AsyncDelegateCommand(RefreshClusterInfoAsync);
-            BrowseMessagesCommand = new AsyncDelegateCommand(BrowseMessagesAsync);
-            ContinueBrowseMessagesCommand = new AsyncDelegateCommand(ContinueBrowseMessagesAsync);
-            TestConnectionCommand = new AsyncDelegateCommand(TestConnectionAsync);
+            AcquireTopicListCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(AcquireTopicListAsync));
+            RefreshTopicListCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(RefreshTopicListAsync));
+            CreateTopicCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(CreateTopicAsync));
+            DeleteTopicCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(DeleteTopicAsync));
+            ViewTopicDetailCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(ViewTopicDetailAsync));
+            SaveTopicConfigsCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(SaveTopicConfigsAsync));
+            ExpandTopicPartitionsCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(ExpandTopicPartitionsAsync));
+            RefreshConsumerGroupsCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(RefreshConsumerGroupsAsync));
+            ViewConsumerGroupDetailCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(ViewConsumerGroupDetailAsync));
+            DeleteConsumerGroupCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(DeleteConsumerGroupAsync));
+            ResetConsumerGroupOffsetCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(ResetConsumerGroupOffsetAsync));
+            RefreshClusterInfoCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(RefreshClusterInfoAsync));
+            BrowseMessagesCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(BrowseMessagesAsync));
+            ContinueBrowseMessagesCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(ContinueBrowseMessagesAsync));
+            TestConnectionCommand = new AsyncDelegateCommand(() => RunOnConnectionAsync(TestConnectionAsync));
             ManageConnectionsCommand = new AsyncDelegateCommand(ManageConnectionsAsync);
-            SelectConnectionCommand = new DelegateCommand<ConnectionConfig>(SelectConnection);
+            SelectConnectionCommand = new DelegateCommand<ConnectionConfig>(profile => CurrentConnection = profile);
 
             // Tooltip timer
             _tooltipTimer = new SysTimer(5000);
@@ -513,132 +532,115 @@ namespace KafkaToolWpf.ViewModels
 
         #region Connection Management
 
-        private void SelectConnection(ConnectionConfig connection)
+        // Freeze the target for the whole operation, including asynchronous callbacks
+        // and subscription shutdown. Independent commands may still run concurrently.
+        private async Task RunOnConnectionAsync(Func<Task> operation)
         {
-            if (connection != null)
+            if (string.IsNullOrWhiteSpace(KafkaBootstrapServer))
             {
-                CurrentConnection = connection;
-                ConnectionStatus = $"已连接: {connection.Name} ({connection.BootstrapServers})";
-                _logger.Info($"切换当前连接: {connection.Name} ({connection.BootstrapServers})。");
+                ConnectionStatus = "请先选择连接或输入 Broker 地址。";
+                return;
             }
+
+            _activeOperations++;
+            RaisePropertyChanged(nameof(CanChangeConnection));
+            try { await operation(); }
+            finally
+            {
+                _activeOperations--;
+                RaisePropertyChanged(nameof(CanChangeConnection));
+            }
+        }
+
+        private void ClearTopicDetail()
+        {
+            TopicDetail = null;
+            SelectedPartition = null;
+            TopicConfigEntries = "";
+            TopicTargetPartitionCount = 0;
+        }
+
+        private void ResetClusterState()
+        {
+            SelectedTopic = null;
+            ClearTopicDetail();
+            TopicList.Clear();
+            FilteredTopicList.Clear();
+            TopicStatus = "";
+            SelectedConsumerGroup = null;
+            ConsumerGroups.Clear();
+            ConsumerGroupDetails.Clear();
+            ConsumerGroupStatus = "";
+            TotalLag = 0;
+            ClusterInfo = null;
+            ClusterStatus = "";
+            _lastBrowsedMessages.Clear();
+            _lastBrowseTopic = null;
+            _lastBrowsePartition = null;
+            BrowseOffset = null;
+            ConsumerMessage = ConsumerErrorMessage = ConsumerTooltipMsg = ProducerStatus = "";
+            ConnectionStatus = CurrentConnection != null ? $"已选择 {CurrentConnection.Name}，尚未测试连接。"
+                : string.IsNullOrWhiteSpace(KafkaBootstrapServer) ? "请选择连接或输入 Broker 地址。"
+                : "临时 Broker 地址，不使用已保存连接的认证信息，尚未测试连接。";
         }
 
         private void LoadConnectionsFromDisk()
         {
             try
             {
-                if (!File.Exists(ConnectionStorePath))
-                {
-                    return;
-                }
-
-                var json = File.ReadAllText(ConnectionStorePath);
-                var loaded = JsonSerializer.Deserialize<List<ConnectionConfig>>(json);
-                if (loaded == null || loaded.Count == 0)
-                {
-                    return;
-                }
-
-                Connections.Clear();
-                foreach (var connection in loaded)
-                {
-                    Connections.Add(connection);
-                }
-
-                _logger.Info($"已加载 {Connections.Count} 个连接配置。");
+                var loaded = ConnectionStore.ReadLocal(_connectionStorePath, out var repairedNames);
+                Connections = new ObservableCollection<ConnectionConfig>(loaded);
+                CurrentConnection = Connections.FirstOrDefault();
+                if (CurrentConnection == null) ConnectionStatus = "请添加连接或输入 Broker 地址。";
+                if (repairedNames) ConnectionStatus = "旧配置含重名连接，已临时追加序号。请核对各连接后保存，原文件尚未修改。";
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
-                ConnectionStatus = "连接配置加载失败，已回退到默认配置。";
-                _logger.Error("加载本地连接配置失败。", ex);
+                Connections.Add(new ConnectionConfig { Name = "本地 Kafka", BootstrapServers = "localhost:9092" });
+                CurrentConnection = Connections[0];
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                _storeUnreadable = true;
+                var reason = ex is InvalidDataException ? ex.Message : "连接配置加载失败。";
+                ConnectionStatus = reason + "为防止覆盖原文件，请先备份并修复 connections.json 后重启。";
+                _logger.Warn("连接配置加载失败: " + ex.GetType().Name);
             }
         }
 
-        private void Connections_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+        private void CommitConnections(IReadOnlyList<ConnectionConfig> profiles, int activeIndex)
         {
-            RaisePropertyChanged(nameof(Connections));
-        }
+            if (!CanChangeConnection) throw new InvalidOperationException("请等待当前操作结束或先停止订阅。");
+            if (_storeUnreadable) throw new InvalidOperationException("请先备份并修复原配置文件，再重启应用。");
 
-        private void SaveConnectionsToDisk()
-        {
-            var directory = Path.GetDirectoryName(ConnectionStorePath);
-            if (!string.IsNullOrWhiteSpace(directory))
+            var next = new ObservableCollection<ConnectionConfig>(profiles.Select(p => p.Copy()));
+            ConnectionStore.Write(_connectionStorePath, next, activeIndex);
+            var active = activeIndex < 0 ? null : next[activeIndex];
+            var changed = active == null ? CurrentConnection != null : !active.HasSameSettings(CurrentConnection);
+            _refreshingProfiles = true;
+            try
             {
-                Directory.CreateDirectory(directory);
+                Connections = next;
+                SetProperty(ref _currentConnection, active, nameof(CurrentConnection));
+                if (active != null || next.Count == 0)
+                    SetProperty(ref _kafkaBootstrapServer, active?.BootstrapServers ?? "", nameof(KafkaBootstrapServer));
             }
-
-            var json = JsonSerializer.Serialize(Connections, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
-            File.WriteAllText(ConnectionStorePath, json);
-            _logger.Info($"连接配置已保存到 {ConnectionStorePath}。");
-        }
-
-        private void EnsureDefaultConnection()
-        {
-            if (Connections.Count > 0)
-            {
-                return;
-            }
-
-            Connections.Add(new ConnectionConfig
-            {
-                Name = "本地 Kafka",
-                BootstrapServers = "localhost:9092"
-            });
-            _logger.Info("未找到本地连接配置，已创建默认连接。");
+            finally { _refreshingProfiles = false; }
+            if (changed || next.Count == 0) ResetClusterState();
         }
 
         private async Task ManageConnectionsAsync()
         {
-            var currentConnectionName = CurrentConnection?.Name;
+            if (!CanChangeConnection) return;
             var param = new DialogParameters
             {
                 { "connections", Connections },
-                { "selectedConnection", currentConnectionName }
+                { "activeIndex", Connections.IndexOf(CurrentConnection) },
+                { "commit", new Action<IReadOnlyList<ConnectionConfig>, int>(CommitConnections) }
             };
 
-            var result = await _dialogService.ShowDialogAsync("ConnectionConfigDialogWindow", param);
-
-            if (result.Result == ButtonResult.OK || result.Result == ButtonResult.None)
-            {
-                var action = result.Parameters.GetValue<string>("action");
-                if (action == "save" || action == "select")
-                {
-                    var savedConnections = result.Parameters.GetValue<ObservableCollection<ConnectionConfig>>("connections");
-                    if (savedConnections != null)
-                    {
-                        Connections.Clear();
-                        foreach (var c in savedConnections)
-                            Connections.Add(c);
-                        EnsureDefaultConnection();
-                        SaveConnectionsToDisk();
-                        _logger.Info($"连接管理已保存，当前连接数: {Connections.Count}。");
-
-                        var restoredCurrent = Connections.FirstOrDefault(c => c.Name == currentConnectionName)
-                            ?? Connections.FirstOrDefault();
-
-                        if (restoredCurrent != null)
-                        {
-                            CurrentConnection = restoredCurrent;
-                            KafkaBootstrapServer = restoredCurrent.BootstrapServers;
-                        }
-                        else
-                        {
-                            CurrentConnection = null;
-                        }
-                    }
-
-                    if (action == "select")
-                    {
-                        var selectedName = result.Parameters.GetValue<string>("selectedConnection");
-                        var selected = Connections.FirstOrDefault(c => c.Name == selectedName);
-                        if (selected != null)
-                            SelectConnection(selected);
-                    }
-                }
-            }
+            // Save happens inside the dialog; closing or using the title bar never replays stale profiles.
+            await _dialogService.ShowDialogAsync("ConnectionConfigDialogWindow", param);
         }
 
         private async Task TestConnectionAsync()
@@ -663,110 +665,32 @@ namespace KafkaToolWpf.ViewModels
             }
         }
 
-        private void ApplySslFileConfig(ClientConfig config)
+        private void ApplySaslConfig(ClientConfig config)
         {
-            if (CurrentConnection == null)
+            var profile = CurrentConnection;
+            if (profile == null) return;
+            if (profile.UseSasl)
             {
-                return;
-            }
-
-            if (!string.IsNullOrWhiteSpace(CurrentConnection.SslCaLocation))
-            {
-                config.SslCaLocation = CurrentConnection.SslCaLocation;
-            }
-
-            if (!string.IsNullOrWhiteSpace(CurrentConnection.SslCertificateLocation))
-            {
-                config.SslCertificateLocation = CurrentConnection.SslCertificateLocation;
-            }
-
-            if (!string.IsNullOrWhiteSpace(CurrentConnection.SslKeyLocation))
-            {
-                config.SslKeyLocation = CurrentConnection.SslKeyLocation;
-            }
-        }
-
-        private void ApplySaslConfig(AdminClientConfig config)
-        {
-            if (CurrentConnection?.UseSasl == true)
-            {
-                config.SecurityProtocol = CurrentConnection.UseSsl
-                    ? SecurityProtocol.SaslSsl
-                    : SecurityProtocol.SaslPlaintext;
-                config.SaslMechanism = CurrentConnection.SaslMechanism switch
+                config.SecurityProtocol = profile.UseSsl ? SecurityProtocol.SaslSsl : SecurityProtocol.SaslPlaintext;
+                config.SaslMechanism = profile.SaslMechanism switch
                 {
-                    "PLAIN" => Confluent.Kafka.SaslMechanism.Plain,
-                    "SCRAM-SHA-256" => Confluent.Kafka.SaslMechanism.ScramSha256,
-                    "SCRAM-SHA-512" => Confluent.Kafka.SaslMechanism.ScramSha512,
-                    "GSSAPI" => Confluent.Kafka.SaslMechanism.Gssapi,
-                    _ => Confluent.Kafka.SaslMechanism.Plain
+                    "PLAIN" => SaslMechanism.Plain,
+                    "SCRAM-SHA-256" => SaslMechanism.ScramSha256,
+                    "SCRAM-SHA-512" => SaslMechanism.ScramSha512,
+                    "GSSAPI" => SaslMechanism.Gssapi,
+                    _ => throw new InvalidOperationException("不支持的 SASL 机制。")
                 };
-                config.SaslUsername = CurrentConnection.SaslUsername;
-                config.SaslPassword = CurrentConnection.SaslPassword;
+                config.SaslUsername = profile.SaslUsername;
+                config.SaslPassword = profile.SaslPassword;
             }
-            else if (CurrentConnection?.UseSsl == true)
-            {
-                config.SecurityProtocol = SecurityProtocol.Ssl;
-            }
+            else if (profile.UseSsl) config.SecurityProtocol = SecurityProtocol.Ssl;
 
-            ApplySslFileConfig(config);
-
-            if (CurrentConnection?.SslSkipVerify == true)
-            {
-                config.SslEndpointIdentificationAlgorithm = Confluent.Kafka.SslEndpointIdentificationAlgorithm.None;
-            }
-        }
-
-        private void ApplySaslConfig(ProducerConfig config)
-        {
-            if (CurrentConnection?.UseSasl == true)
-            {
-                config.SecurityProtocol = CurrentConnection.UseSsl
-                    ? SecurityProtocol.SaslSsl
-                    : SecurityProtocol.SaslPlaintext;
-                config.SaslMechanism = CurrentConnection.SaslMechanism switch
-                {
-                    "PLAIN" => Confluent.Kafka.SaslMechanism.Plain,
-                    "SCRAM-SHA-256" => Confluent.Kafka.SaslMechanism.ScramSha256,
-                    "SCRAM-SHA-512" => Confluent.Kafka.SaslMechanism.ScramSha512,
-                    "GSSAPI" => Confluent.Kafka.SaslMechanism.Gssapi,
-                    _ => Confluent.Kafka.SaslMechanism.Plain
-                };
-                config.SaslUsername = CurrentConnection.SaslUsername;
-                config.SaslPassword = CurrentConnection.SaslPassword;
-            }
-            else if (CurrentConnection?.UseSsl == true)
-            {
-                config.SecurityProtocol = SecurityProtocol.Ssl;
-            }
-
-            ApplySslFileConfig(config);
-        }
-
-        private void ApplySaslConfig(ConsumerConfig config)
-        {
-            if (CurrentConnection?.UseSasl == true)
-            {
-                config.SecurityProtocol = CurrentConnection.UseSsl
-                    ? SecurityProtocol.SaslSsl
-                    : SecurityProtocol.SaslPlaintext;
-                config.SaslMechanism = CurrentConnection.SaslMechanism switch
-                {
-                    "PLAIN" => Confluent.Kafka.SaslMechanism.Plain,
-                    "SCRAM-SHA-256" => Confluent.Kafka.SaslMechanism.ScramSha256,
-                    "SCRAM-SHA-512" => Confluent.Kafka.SaslMechanism.ScramSha512,
-                    "GSSAPI" => Confluent.Kafka.SaslMechanism.Gssapi,
-                    _ => Confluent.Kafka.SaslMechanism.Plain
-                };
-                config.SaslUsername = CurrentConnection.SaslUsername;
-                config.SaslPassword = CurrentConnection.SaslPassword;
-            }
-            else if (CurrentConnection?.UseSsl == true)
-            {
-                config.SecurityProtocol = SecurityProtocol.Ssl;
-            }
-
-            ApplySslFileConfig(config);
+            if (!profile.UseSsl) return;
+            if (!string.IsNullOrWhiteSpace(profile.SslCaLocation)) config.SslCaLocation = profile.SslCaLocation;
+            if (!string.IsNullOrWhiteSpace(profile.SslCertificateLocation)) config.SslCertificateLocation = profile.SslCertificateLocation;
+            if (!string.IsNullOrWhiteSpace(profile.SslKeyLocation)) config.SslKeyLocation = profile.SslKeyLocation;
+            if (config is AdminClientConfig && profile.SslSkipVerify)
+                config.SslEndpointIdentificationAlgorithm = SslEndpointIdentificationAlgorithm.None;
         }
 
         #endregion
@@ -825,6 +749,9 @@ namespace KafkaToolWpf.ViewModels
                 return;
             }
 
+            _consumerCts.Dispose();
+            _consumerCts = new CancellationTokenSource();
+            var token = _consumerCts.Token;
             IsConsumerReadonly = true;
             IsConsuming = true;
             ConsumerMessage = "";
@@ -844,22 +771,23 @@ namespace KafkaToolWpf.ViewModels
 
                     ApplySaslConfig(config);
 
-                    var consumer = new ConsumerBuilder<string, string>(config).Build();
+                    using var consumer = new ConsumerBuilder<string, string>(config).Build();
                     consumer.Subscribe(ConsumerTopic);
                     _logger.Info($"开始订阅 Topic: {ConsumerTopic}, Group: {ConsumerGroup}。");
 
                     int _uiUpdateCounter = 0;
-                    while (!_consumerCts.IsCancellationRequested)
+                    while (!token.IsCancellationRequested)
                     {
                         try
                         {
-                            var cr = consumer.Consume(_consumerCts.Token);
+                            var cr = consumer.Consume(token);
                             var msg = $"[{cr.TopicPartitionOffset}] [{cr.Message.Timestamp.UtcDateTime:HH:mm:ss.fff}] " +
                                  $"Key={cr.Message.Key ?? "(null)"} Value={cr.Message.Value}";
 
                             // Use BeginInvoke with lower priority to avoid blocking the UI thread
                             Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
                             {
+                                if (token.IsCancellationRequested || !IsConsuming) return;
                                 AppendConsumerMessage(msg);
                                 // throttle frequent ScrollToEnd calls to reduce UI work
                                 _uiUpdateCounter++;
@@ -879,6 +807,7 @@ namespace KafkaToolWpf.ViewModels
                             _logger.Warn($"消费出现可恢复异常: {e.Error.Reason}。");
                             Application.Current.Dispatcher.BeginInvoke(() =>
                             {
+                                if (token.IsCancellationRequested || !IsConsuming) return;
                                 ConsumerTooltipMsg = $"消费错误: {e.Error.Reason}";
                             });
                             ClearTooltipAfterDelay(5000);
@@ -917,9 +846,6 @@ namespace KafkaToolWpf.ViewModels
         private void CancelSubscribe()
         {
             _consumerCts.Cancel();
-            _consumerCts = new CancellationTokenSource();
-            IsConsumerReadonly = false;
-            IsConsuming = false;
             ConsumerMessage = "";
             ConsumerErrorMessage = "";
             ConsumerTooltipMsg = "已取消订阅";
@@ -1087,11 +1013,14 @@ namespace KafkaToolWpf.ViewModels
         {
             if (SelectedTopic == null) return;
 
-            TopicStatus = $"正在加载 Topic '{SelectedTopic.TopicName}' 的详情...";
+            var selected = SelectedTopic;
+            TopicStatus = $"正在加载 Topic '{selected.TopicName}' 的详情...";
             try
             {
-                TopicDetail = await _kafkaService.GetTopicDetailAsync(
-                    KafkaBootstrapServer, SelectedTopic.TopicName, cfg => ApplySaslConfig(cfg));
+                var detail = await _kafkaService.GetTopicDetailAsync(
+                    KafkaBootstrapServer, selected.TopicName, cfg => ApplySaslConfig(cfg));
+                if (selected != SelectedTopic) return;
+                TopicDetail = detail;
 
                 if (TopicDetail.Partitions.Count > 0)
                     SelectedPartition = TopicDetail.Partitions[0];
@@ -1103,9 +1032,8 @@ namespace KafkaToolWpf.ViewModels
             }
             catch (Exception ex)
             {
-                TopicDetail = null;
-                SelectedPartition = null;
-                TopicConfigEntries = string.Empty;
+                if (selected != SelectedTopic) return;
+                ClearTopicDetail();
                 TopicStatus = $"✗ 获取详情失败: {ex.Message}";
                 _logger.Error($"加载 Topic 详情失败: {SelectedTopic?.TopicName}。", ex);
             }
@@ -1320,11 +1248,13 @@ namespace KafkaToolWpf.ViewModels
         {
             if (SelectedConsumerGroup == null) return;
 
-            ConsumerGroupStatus = $"正在加载 '{SelectedConsumerGroup.GroupId}' 的详情...";
+            var selected = SelectedConsumerGroup;
+            ConsumerGroupStatus = $"正在加载 '{selected.GroupId}' 的详情...";
             try
             {
                 var details = await _kafkaService.GetConsumerGroupDetailsAsync(
-                    KafkaBootstrapServer, SelectedConsumerGroup.GroupId, cfg => ApplySaslConfig(cfg));
+                    KafkaBootstrapServer, selected.GroupId, cfg => ApplySaslConfig(cfg));
+                if (selected != SelectedConsumerGroup) return;
 
                 ConsumerGroupDetails.Clear();
                 foreach (var d in details)
@@ -1342,6 +1272,7 @@ namespace KafkaToolWpf.ViewModels
             }
             catch (Exception ex)
             {
+                if (selected != SelectedConsumerGroup) return;
                 ConsumerGroupStatus = $"✗ 加载详情失败: {ex.Message}";
                 _logger.Error($"加载消费者组详情失败: {SelectedConsumerGroup?.GroupId}。", ex);
             }

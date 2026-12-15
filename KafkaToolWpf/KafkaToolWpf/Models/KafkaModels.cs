@@ -122,5 +122,18 @@ namespace KafkaToolWpf.Models
         public string SslCertificateLocation { get; set; }
         public string SslKeyLocation { get; set; }
         public bool SslSkipVerify { get; set; }
+
+        // Profiles only contain strings and value types. Never share editable objects
+        // between the connection dialog, main window and persisted snapshot.
+        public ConnectionConfig Copy() => (ConnectionConfig)MemberwiseClone();
+
+        // Compare snapshots without changing identity/equality in WPF selectors.
+        public bool HasSameSettings(ConnectionConfig other) =>
+            other != null && Name == other.Name && BootstrapServers == other.BootstrapServers &&
+            UseSasl == other.UseSasl && SaslMechanism == other.SaslMechanism &&
+            SaslUsername == other.SaslUsername && SaslPassword == other.SaslPassword &&
+            UseSsl == other.UseSsl && SslCaLocation == other.SslCaLocation &&
+            SslCertificateLocation == other.SslCertificateLocation && SslKeyLocation == other.SslKeyLocation &&
+            SslSkipVerify == other.SslSkipVerify;
     }
 }

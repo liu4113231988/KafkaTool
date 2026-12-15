@@ -41,7 +41,7 @@
                             Style="{StaticResource QuietButtonStyle}" Margin="0"/>
                     <TextBlock Text="已保存的连接" Style="{StaticResource SectionHeaderTextStyle}"/>
                 </DockPanel>
-                <ListBox Grid.Row="1" ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedConnection}"
+                <ListBox Grid.Row="1" ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedConnection, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
                          DisplayMemberPath="Name" AutomationProperties.Name="已保存的连接"/>
                 <DockPanel Grid.Row="2" Margin="0,12,0,0">
                     <Button Command="{Binding DuplicateConnectionCommand}" Content="复制为新建" Style="{StaticResource SecondaryActionButtonStyle}"/>
@@ -76,10 +76,10 @@
                     </Grid.ColumnDefinitions>
 
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="连接名称" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
-                    <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding EditName}" Margin="0 5"/>
+                    <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" Margin="0 5"/>
 
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Broker 地址" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
-                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding EditBootstrapServers}" Margin="0 5"/>
+                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding EditBootstrapServers, UpdateSourceTrigger=PropertyChanged}" Margin="0 5"/>
 
                     <Border Grid.Row="2" Grid.ColumnSpan="2" Height="1" Background="{StaticResource BorderBrush}" Margin="0,12"/>
 
@@ -93,25 +93,25 @@
                               Margin="0 5"/>
 
                     <TextBlock Grid.Row="5" Grid.Column="0" Text="用户名" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
-                    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding EditSaslUsername}" Margin="0 5"/>
+                    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding EditSaslUsername, UpdateSourceTrigger=PropertyChanged}" Margin="0 5"/>
 
                     <TextBlock Grid.Row="6" Grid.Column="0" Text="密码" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
-                    <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding EditSaslPassword}" Margin="0 5"/>
+                    <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding EditSaslPassword, UpdateSourceTrigger=PropertyChanged}" Margin="0 5"/>
 
                     <Border Grid.Row="7" Grid.ColumnSpan="2" Height="1" Background="{StaticResource BorderBrush}" Margin="0,12"/>
 
                     <CheckBox Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="2" Content="启用 SSL"
                               IsChecked="{Binding EditUseSsl}" Margin="0 5" FontSize="13"/>
                     <TextBlock Grid.Row="9" Grid.Column="0" Text="CA 文件" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
-                    <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding EditSslCaLocation}" Margin="0 5"/>
+                    <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding EditSslCaLocation, UpdateSourceTrigger=PropertyChanged}" Margin="0 5"/>
 
                     <TextBlock Grid.Row="10" Grid.Column="0" Text="客户端证书" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
-                    <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding EditSslCertificateLocation}" Margin="0 5"/>
+                    <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding EditSslCertificateLocation, UpdateSourceTrigger=PropertyChanged}" Margin="0 5"/>
 
                     <TextBlock Grid.Row="11" Grid.Column="0" Text="客户端私钥" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
-                    <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding EditSslKeyLocation}" Margin="0 5"/>
+                    <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding EditSslKeyLocation, UpdateSourceTrigger=PropertyChanged}" Margin="0 5"/>
 
-                    <CheckBox Grid.Row="12" Grid.Column="0" Grid.ColumnSpan="2" Content="跳过 SSL 验证" Foreground="{StaticResource DangerBrush}"
+                    <CheckBox Grid.Row="12" Grid.Column="0" Grid.ColumnSpan="2" Content="仅管理客户端：跳过 SSL 主机名校验" Foreground="{StaticResource DangerBrush}"
                               IsChecked="{Binding EditSslSkipVerify}" Margin="0 5" FontSize="13"/>
                 </Grid>
             </ScrollViewer>
@@ -124,11 +124,13 @@
                     <Button Command="{Binding ImportCommand}" Content="导入" Style="{StaticResource QuietButtonStyle}"/>
                     <Button Command="{Binding ExportCommand}" Content="导出" Style="{StaticResource QuietButtonStyle}"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Command="{Binding CloseCommand}" Content="关闭" Style="{StaticResource SecondaryActionButtonStyle}" MinWidth="72"/>
                     <Button Command="{Binding SelectAndCloseCommand}" Content="选择并关闭" Style="{StaticResource SecondaryActionButtonStyle}"/>
                     <Button Command="{Binding AddConnectionCommand}" Content="{Binding UpsertButtonText}" Style="{StaticResource PrimaryActionButtonStyle}" MinWidth="94" Margin="0"/>
                 </StackPanel>
+                <TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" Margin="6,0,12,0"
+                           Style="{StaticResource StatusTextStyle}" MaxHeight="48" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>
     </Grid>

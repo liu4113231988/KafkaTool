@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AppSource>../../KafkaToolWpf/KafkaToolWpf</AppSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Prism.Core" Version="9.0.537" />
+    <PackageReference Include="Confluent.Kafka" Version="2.16.0" />
+    <Compile Include="$(AppSource)/Models/*.cs" />
+    <Compile Include="$(AppSource)/Services/IAppLogger.cs;$(AppSource)/Services/IKafkaService.cs;$(AppSource)/Services/ConnectionStore.cs" />
+    <Compile Include="$(AppSource)/ViewModels/MainWindowViewModel.cs;$(AppSource)/ViewModels/ConnectionConfigDialogViewModel.cs" />
+  </ItemGroup>
+</Project>
