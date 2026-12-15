@@ -7,6 +7,8 @@
 
 - [x] 历史浏览手动分配，按显式偏移量或批量时间定位，不加入消费组，不提交位点；分区 EOF、超时和读取错误分开处理。
 - [x] 查询和续读互斥，单分区续读校验条件；过滤后选择、重复或空 Header、空值消息、导出错误均有独立处理。
+- [x] 将消息结果移到「消息浏览」页下半部。下一页成功时替换当前页；空页和续读失败保留上次结果，切换连接清空列表、筛选及续读状态。直接复制消息 JSON 与载入生产草稿分开，无界面回归已覆盖。
+- [ ] Windows 界面复核：最小窗口/DPI、列表独立滚动、预览分隔条、列表 Ctrl+C 与系统剪贴板。
 - [x] 指定位点重置拒绝空值和越界值，时间重置区分末尾与定位错误，先解析全部目标再提交；新增无界面回归。
 - [ ] 优化 Topic 和消费组详情：新建消费客户端的缓存水位可能缺失，需批量查询实际水位并明确哪些分区的 Lag 未知或没有纳入详情。重置前必须核对预览范围。
 - [ ] Windows 和隔离 Kafka 集群联调：跨分区浏览、ACL、压缩/过期位点、长消息、重置部分失败及真实分区分配。
@@ -108,13 +110,7 @@
   `KafkaToolWpf/KafkaToolWpf/Views/MainWindow.xaml` 第 185-197 行附近；  
   `KafkaToolWpf/KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 830-862 行附近。
 
-- [x] 修复消息浏览窗口只显示 Header 数量、不显示 Header 内容的问题。  
-  现状：
-  窗口说明写着会展示 Headers，但 DataGrid 只绑定了 `Headers.Count`。  
-  影响：
-  用户看不到具体 header 键值，消息排查能力不足。  
-  位置：
-  `KafkaToolWpf/KafkaToolWpf/Views/BrowseMessageDialogWindow.xaml` 第 37-43 行附近。
+- [x] 消息浏览列表与预览显示 Header 键值，不再只显示 Header 数量。当前实现位于 `Views/MessageBrowserView.xaml`。
 
 - [x] 控制实时消费文本无限累积带来的内存和 UI 性能风险。  
   现状：

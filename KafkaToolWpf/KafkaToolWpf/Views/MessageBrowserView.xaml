@@ -1,0 +1,176 @@
+<UserControl x:Class="KafkaToolWpf.Views.MessageBrowserView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:KafkaToolWpf.Converters">
+    <UserControl.Resources>
+        <converters:BoolToInverseConverter x:Key="BrowseIdle"/>
+        <BooleanToVisibilityConverter x:Key="BrowseVisibility"/>
+        <Style x:Key="OffsetBrowseFields" TargetType="StackPanel">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding BrowseByTimestamp}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="TimestampBrowseFields" TargetType="StackPanel">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding BrowseByTimestamp}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="PreviewTab" TargetType="TabItem" BasedOn="{StaticResource WorkspaceTabStyle}">
+            <Setter Property="Height" Value="30"/>
+        </Style>
+        <Style x:Key="MessageCell" TargetType="TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="4,0"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Style="{StaticResource PaneStyle}" Padding="16,12">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="3*" MinHeight="100"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="2*" MinHeight="96"/>
+            </Grid.RowDefinitions>
+
+            <Grid IsEnabled="{Binding IsBrowsing, Converter={StaticResource BrowseIdle}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="2*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <DockPanel Margin="0,0,12,0">
+                    <TextBlock Text="Topic" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,8,0"/>
+                    <TextBox Text="{Binding BrowseTopic, UpdateSourceTrigger=PropertyChanged}" Tag="输入要浏览的 Topic"
+                             AutomationProperties.Name="浏览 Topic"/>
+                </DockPanel>
+                <DockPanel Grid.Column="1" Margin="0,0,12,0">
+                    <TextBlock Text="Group" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,8,0"/>
+                    <TextBox Text="{Binding BrowseGroupId, UpdateSourceTrigger=PropertyChanged}" Tag="可选"
+                             AutomationProperties.Name="浏览 Group" ToolTip="可留空；历史浏览不会加入消费者组或读取其位点"/>
+                </DockPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,12,0">
+                    <TextBlock Text="条数" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,8,0"/>
+                    <TextBox Width="68" Text="{Binding BrowseCountText, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="读取条数" ToolTip="每次读取 1 至 1000 条"/>
+                </StackPanel>
+                <Button Grid.Column="3" Command="{Binding BrowseMessagesCommand}" Content="读取消息"
+                        Style="{StaticResource PrimaryActionButtonStyle}" Margin="0" MinWidth="112"/>
+
+                <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,6,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding BrowseByTimestamp}" Content="按时间定位" VerticalAlignment="Center" Margin="0,0,14,0"
+                              ToolTip="启用时按本机时间查询；否则按分区和偏移量读取"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Style="{StaticResource OffsetBrowseFields}">
+                        <TextBlock Text="分区" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,8,0"/>
+                        <TextBox Width="80" Text="{Binding BrowsePartitionText, UpdateSourceTrigger=PropertyChanged}"
+                                 Tag="全部" AutomationProperties.Name="浏览分区" Margin="0,0,12,0"/>
+                        <TextBlock Text="起始偏移" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,8,0"/>
+                        <TextBox Width="126" Text="{Binding BrowseOffsetText, UpdateSourceTrigger=PropertyChanged}"
+                                 Tag="最早" AutomationProperties.Name="起始偏移量"
+                                 ToolTip="留空从最早可用位置开始；浏览全部分区时，设置的偏移量应用于每个分区"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Style="{StaticResource TimestampBrowseFields}">
+                        <TextBlock Text="日期" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,8,0"/>
+                        <DatePicker Width="128" SelectedDate="{Binding BrowseTimestamp}" AutomationProperties.Name="浏览起始日期"
+                                    Margin="0,0,12,0"/>
+                        <TextBlock Text="时间" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,8,0"/>
+                        <TextBox Width="108" Text="{Binding BrowseTimeText, UpdateSourceTrigger=PropertyChanged}"
+                                 Tag="00:00:00" AutomationProperties.Name="浏览起始时间" ToolTip="本机时间，HH:mm 或 HH:mm:ss"/>
+                    </StackPanel>
+                </Grid>
+                <Button Grid.Row="1" Grid.Column="3" Command="{Binding ContinueBrowseMessagesCommand}" Content="读取下一页"
+                        IsEnabled="{Binding CanContinueBrowse}" Style="{StaticResource SecondaryActionButtonStyle}"
+                        Margin="0,6,0,0" MinWidth="112" ToolTipService.ShowOnDisabled="True"
+                        ToolTip="仅单分区偏移量查询可以续读。成功后替换当前页，不累加旧页。改变查询条件后需重新读取。"/>
+            </Grid>
+
+            <TextBlock Grid.Row="1" Text="{Binding BrowseResults.Status}" Style="{StaticResource HintTextStyle}"
+                       Margin="0,8,0,10" TextTrimming="CharacterEllipsis" ToolTip="{Binding BrowseResults.Status}"
+                       AutomationProperties.Name="消息浏览状态" AutomationProperties.LiveSetting="Polite"/>
+
+            <Grid Grid.Row="2" Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding BrowseResults.PageScope}" Style="{StaticResource FieldLabelTextStyle}"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding BrowseResults.PageScope}" Margin="0,0,6,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding BrowseResults.PageCountText}" Style="{StaticResource HintTextStyle}"
+                           VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <TextBox Grid.Column="2" Text="{Binding BrowseResults.FilterText, UpdateSourceTrigger=PropertyChanged}"
+                         Tag="筛选当前页" ToolTip="搜索当前页的 Topic、Key、正文或 Headers" Margin="0,0,8,0"
+                         IsEnabled="{Binding IsBrowsing, Converter={StaticResource BrowseIdle}}" AutomationProperties.Name="筛选当前页"/>
+                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                    <Button Command="{Binding BrowseResults.ExportCommand}" Content="导出"
+                            Style="{StaticResource SecondaryActionButtonStyle}" ToolTip="导出当前页筛选后的消息"/>
+                    <Button Command="{Binding BrowseResults.CopyMessageCommand}" Content="复制消息"
+                            Style="{StaticResource SecondaryActionButtonStyle}" ToolTip="将所选消息复制为 JSON；也可在列表中按 Ctrl+C"/>
+                    <Button Command="{Binding BrowseResults.CopyToProducerCommand}" Content="复制到生产区"
+                            Style="{StaticResource QuietButtonStyle}" Margin="0" ToolTip="替换生产区草稿，不会发送消息"/>
+                </StackPanel>
+            </Grid>
+
+            <Grid Grid.Row="3">
+                <DataGrid ItemsSource="{Binding BrowseResults.Messages}" SelectedItem="{Binding BrowseResults.SelectedMessage, Mode=TwoWay}"
+                          AutoGenerateColumns="False" IsReadOnly="True" CanUserDeleteRows="False"
+                          SelectionMode="Single" SelectionUnit="FullRow" IsSynchronizedWithCurrentItem="False"
+                          VirtualizingPanel.VirtualizationMode="Recycling" EnableRowVirtualization="True"
+                          EnableColumnVirtualization="True" ScrollViewer.CanContentScroll="True"
+                          AutomationProperties.Name="当前页消息列表">
+                    <DataGrid.InputBindings>
+                        <KeyBinding Gesture="Ctrl+C" Command="{Binding BrowseResults.CopyMessageCommand}"/>
+                    </DataGrid.InputBindings>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="分区" Width="56" ElementStyle="{StaticResource MessageCell}" Binding="{Binding Partition}"/>
+                        <DataGridTextColumn Header="偏移量" Width="95" ElementStyle="{StaticResource MessageCell}" Binding="{Binding Offset}"/>
+                        <DataGridTextColumn Header="时间戳" Width="168" ElementStyle="{StaticResource MessageCell}" Binding="{Binding FormattedTimestamp}"/>
+                        <DataGridTextColumn Header="Key" Width="126" ElementStyle="{StaticResource MessageCell}" Binding="{Binding Key, TargetNullValue=（null）}"/>
+                        <DataGridTextColumn Header="正文" Width="*" MinWidth="120" ElementStyle="{StaticResource MessageCell}" Binding="{Binding Value, TargetNullValue=（null）}"/>
+                        <DataGridTextColumn Header="Headers" Width="156" ElementStyle="{StaticResource MessageCell}" Binding="{Binding FormattedHeaders}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Margin="12,46,12,0" VerticalAlignment="Top" HorizontalAlignment="Center" IsHitTestVisible="False"
+                           Visibility="{Binding BrowseResults.ShowEmptyList, Converter={StaticResource BrowseVisibility}}"
+                           Text="{Binding BrowseResults.EmptyListText}" Style="{StaticResource HintTextStyle}"/>
+            </Grid>
+
+            <GridSplitter Grid.Row="4" Style="{StaticResource PanelSplitterStyle}" ResizeDirection="Rows"
+                          AutomationProperties.Name="调整列表和消息预览高度"/>
+
+            <TabControl Grid.Row="5" Padding="0" Style="{StaticResource WorkspaceTabs}">
+                <TabItem Style="{StaticResource PreviewTab}" Header="正文">
+                    <TextBox Text="{Binding BrowseResults.SelectedMessage.Value, Mode=OneWay, FallbackValue='', TargetNullValue=（null）}"
+                             IsReadOnly="True" Style="{StaticResource EditorStyle}" Margin="0,4,0,0" AutomationProperties.Name="选中消息正文"/>
+                </TabItem>
+                <TabItem Style="{StaticResource PreviewTab}" Header="Key">
+                    <TextBox Text="{Binding BrowseResults.SelectedMessage.Key, Mode=OneWay, FallbackValue='', TargetNullValue=（null）}"
+                             IsReadOnly="True" Style="{StaticResource EditorStyle}" Margin="0,4,0,0" AutomationProperties.Name="选中消息 Key"/>
+                </TabItem>
+                <TabItem Style="{StaticResource PreviewTab}" Header="Headers">
+                    <TextBox Text="{Binding BrowseResults.SelectedMessage.FormattedHeaders, Mode=OneWay, FallbackValue=''}"
+                             IsReadOnly="True" Style="{StaticResource EditorStyle}" Margin="0,4,0,0" AutomationProperties.Name="选中消息 Headers"/>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </Border>
+</UserControl>

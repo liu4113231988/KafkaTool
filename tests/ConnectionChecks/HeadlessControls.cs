@@ -8,8 +8,18 @@ namespace System.Windows
     internal static class MessageBox
     {
         public static MessageBoxResult Answer = MessageBoxResult.No;
+        public static int Calls { get; private set; }
         public static MessageBoxResult Show(string message, string title, MessageBoxButton buttons,
-            MessageBoxImage image, MessageBoxResult defaultResult = MessageBoxResult.No) => Answer;
+            MessageBoxImage image, MessageBoxResult defaultResult = MessageBoxResult.No)
+        {
+            Calls++;
+            return Answer;
+        }
+    }
+
+    internal static class Clipboard
+    {
+        public static void SetText(string text) => throw new NotSupportedException("Use the injected clipboard in tests.");
     }
 
     internal class Application

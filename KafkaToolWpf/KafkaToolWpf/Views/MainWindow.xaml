@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:prism="http://prismlibrary.com/"
         xmlns:converters="clr-namespace:KafkaToolWpf.Converters"
+        xmlns:views="clr-namespace:KafkaToolWpf.Views"
         prism:ViewModelLocator.AutoWireViewModel="True"
         x:Name="mainWindow"
         xmlns:md="http://materialdesigninxaml.net/winfx/xaml/themes"
@@ -475,103 +476,8 @@
                 </Grid>
             </TabItem>
 
-            <!-- Message query: only the fields used by the active mode are editable. -->
             <TabItem Style="{StaticResource WorkspaceTabStyle}" Header="消息浏览" Tag="{x:Static md:PackIconKind.MessageTextOutline}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border IsEnabled="{Binding IsBrowsing, Converter={StaticResource BoolToInverse}}" Style="{StaticResource PaneStyle}" MaxWidth="920" HorizontalAlignment="Stretch">
-                        <StackPanel>
-                            <TextBlock Text="读取历史消息" Style="{StaticResource SectionHeaderTextStyle}"/>
-                            <TextBlock Text="按分区偏移量或时间定位；完整消息会在结果窗口打开。"
-                                       Style="{StaticResource StatusTextStyle}" Margin="0,5,0,14"/>
-                            <Grid Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="3*"/>
-                                    <ColumnDefinition Width="2*"/>
-                                    <ColumnDefinition Width="100"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0">
-                                    <TextBlock Text="Topic" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                    <TextBox Text="{Binding BrowseTopic}" AutomationProperties.Name="浏览 Topic"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                                    <TextBlock Text="浏览 Group（可选）" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                    <TextBox Text="{Binding BrowseGroupId}" AutomationProperties.Name="浏览 Group"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="读取条数" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                    <TextBox Text="{Binding BrowseCountText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="读取条数" ToolTip="每次读取 1 至 1000 条"/>
-                                </StackPanel>
-                            </Grid>
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,1" Padding="0,16" Margin="0,6,0,16">
-                                <StackPanel>
-                                    <CheckBox IsChecked="{Binding BrowseByTimestamp}" Content="按时间定位（否则按偏移量）" Margin="0,0,0,8"/>
-                                    <WrapPanel>
-                                        <StackPanel Margin="0,0,10,0">
-                                            <StackPanel.Style>
-                                                <Style TargetType="StackPanel">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding BrowseByTimestamp}" Value="True">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </StackPanel.Style>
-                                            <TextBlock Text="分区（可选）" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                            <TextBox Width="124" Text="{Binding BrowsePartitionText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="浏览分区"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <StackPanel.Style>
-                                                <Style TargetType="StackPanel">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding BrowseByTimestamp}" Value="True">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </StackPanel.Style>
-                                            <TextBlock Text="起始偏移量（可选）" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                            <TextBox Width="156" Text="{Binding BrowseOffsetText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="起始偏移量"/>
-                                        </StackPanel>
-                                        <StackPanel Margin="0,0,10,0">
-                                            <StackPanel.Style>
-                                                <Style TargetType="StackPanel">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding BrowseByTimestamp}" Value="True">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </StackPanel.Style>
-                                            <TextBlock Text="日期" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                            <DatePicker Width="156" SelectedDate="{Binding BrowseTimestamp}" AutomationProperties.Name="浏览起始日期"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <StackPanel.Style>
-                                                <Style TargetType="StackPanel">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding BrowseByTimestamp}" Value="True">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </StackPanel.Style>
-                                            <TextBlock Text="时间" Style="{StaticResource FieldLabelTextStyle}" Margin="0,0,0,4"/>
-                                            <TextBox Width="124" Text="{Binding BrowseTimeText}" AutomationProperties.Name="浏览起始时间" ToolTip="HH:mm 或 HH:mm:ss"/>
-                                        </StackPanel>
-                                    </WrapPanel>
-                                </StackPanel>
-                            </Border>
-                            <WrapPanel>
-                                <Button Command="{Binding BrowseMessagesCommand}" Content="读取消息" Style="{StaticResource PrimaryActionButtonStyle}"/>
-                                <Button Command="{Binding ContinueBrowseMessagesCommand}" Content="继续读取下一页" Style="{StaticResource SecondaryActionButtonStyle}"/>
-                            </WrapPanel>
-                            <TextBlock Text="留空分区时，起始偏移量应用于每个分区。仅指定分区后可续读。按时间定位使用本机时间。浏览不加入消费组，也不提交位点。"
-                                       Style="{StaticResource StatusTextStyle}" Margin="0,10,0,0"/>
-                        </StackPanel>
-                    </Border>
-                </ScrollViewer>
+                <views:MessageBrowserView/>
             </TabItem>
 
             <TabItem Style="{StaticResource WorkspaceTabStyle}" Header="集群信息" Tag="{x:Static md:PackIconKind.ServerNetworkOutline}">

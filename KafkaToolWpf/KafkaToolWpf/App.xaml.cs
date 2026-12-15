@@ -37,7 +37,6 @@ namespace KafkaToolWpf
             // Register dialogs
             containerRegistry.RegisterDialog<TopicListDialogWindow, TopicListDialogViewModel>();
             containerRegistry.RegisterDialog<CreateTopicDialogWindow, CreateTopicDialogViewModel>();
-            containerRegistry.RegisterDialog<BrowseMessageDialogWindow, BrowseMessageDialogViewModel>();
             containerRegistry.RegisterDialog<ConnectionConfigDialogWindow, ConnectionConfigDialogViewModel>();
         }
 

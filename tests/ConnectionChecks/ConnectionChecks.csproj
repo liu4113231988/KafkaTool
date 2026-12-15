@@ -9,7 +9,7 @@
     <PackageReference Include="Prism.Core" Version="9.0.537" />
     <PackageReference Include="Confluent.Kafka" Version="2.16.0" />
     <Compile Include="$(AppSource)/Models/*.cs" />
-    <Compile Include="$(AppSource)/Services/KafkaService.cs;$(AppSource)/ViewModels/BrowseMessageDialogViewModel.cs" />
+    <Compile Include="$(AppSource)/Services/KafkaService.cs;$(AppSource)/ViewModels/BrowseResultsViewModel.cs" />
     <Compile Include="$(AppSource)/Services/IAppLogger.cs;$(AppSource)/Services/IKafkaService.cs;$(AppSource)/Services/ConnectionStore.cs" />
     <Compile Include="$(AppSource)/ViewModels/MainWindowViewModel.cs;$(AppSource)/ViewModels/ConnectionConfigDialogViewModel.cs" />
   </ItemGroup>

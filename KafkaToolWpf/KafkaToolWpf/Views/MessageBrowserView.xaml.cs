@@ -2,9 +2,9 @@ using System.Windows.Controls;
 
 namespace KafkaToolWpf.Views
 {
-    public partial class BrowseMessageDialogWindow : UserControl
+    public partial class MessageBrowserView : UserControl
     {
-        public BrowseMessageDialogWindow()
+        public MessageBrowserView()
         {
             InitializeComponent();
         }
