@@ -1,0 +1,44 @@
+name: Attach standalone executable to v1.0.0
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upload-standalone-exe.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: attach-v1.0.0-standalone-exe
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Extract the already tested executable and upload it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v1.0.0
+          zip=KafkaTool-v1.0.0-win-x64.zip
+          exe=KafkaTool-v1.0.0-win-x64.exe
+          cd "$(mktemp -d)"
+          release="$(gh release view "$tag" --json isDraft,assets)"
+          jq -e '.isDraft == false' <<<"$release" >/dev/null
+          if jq -e --arg exe "$exe" '.assets | any(.name == $exe)' <<<"$release" >/dev/null; then
+            echo "Executable already attached. Not overwriting."
+            exit 0
+          fi
+          gh release download "$tag" --pattern "$zip" --pattern "SHA256SUMS.txt"
+          sha256sum --check SHA256SUMS.txt
+          printf '%s  %s\n' '062a8a2f95033f3693d3dfa08f2829a163bd023c77ecc18a44df7941dd710369' "$zip" | sha256sum --check
+          unzip -p "$zip" KafkaToolWpf.exe > "$exe"
+          test "$(head -c 2 "$exe")" = "MZ"
+          sha256sum "$exe" > "$exe.sha256"
+          gh release upload "$tag" "$exe" "$exe.sha256"
