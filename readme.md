@@ -26,14 +26,14 @@ KafkaTool 是一个基于 `.NET 8 + WPF + Prism` 的 Kafka 桌面管理工具，
 ```powershell
 dotnet restore .\KafkaTool.sln
 dotnet build .\KafkaTool.sln -nologo
-dotnet run --project .\KafkaToolWpf\KafkaToolWpf\KafkaToolWpf.csproj
+dotnet run --project .\KafkaToolWpf\KafkaToolWpf.csproj
 ```
 
 ## 发布建议
 
 项目主程序位于：
 
-- [KafkaToolWpf.csproj](KafkaToolWpf/KafkaToolWpf/KafkaToolWpf.csproj)
+- [KafkaToolWpf.csproj](KafkaToolWpf/KafkaToolWpf.csproj)
 
 当前项目已开启：
 
@@ -44,7 +44,7 @@ dotnet run --project .\KafkaToolWpf\KafkaToolWpf\KafkaToolWpf.csproj
 可以使用下面的命令生成发布包：
 
 ```powershell
-dotnet publish .\KafkaToolWpf\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win-x64 --self-contained true
+dotnet publish .\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win-x64 --self-contained true
 ```
 
 ## 连接配置与日志目录

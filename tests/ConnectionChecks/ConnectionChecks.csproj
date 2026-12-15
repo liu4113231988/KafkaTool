@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AppSource>../../KafkaToolWpf/KafkaToolWpf</AppSource>
+    <AppSource>../../KafkaToolWpf</AppSource>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Prism.Core" Version="9.0.537" />

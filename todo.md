@@ -32,7 +32,7 @@
   影响：
   在开启 SASL/SSL 的集群上，这几个功能会单独失败，出现“测试连接正常，但详情/时间浏览/重置偏移失败”的割裂体验。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Services/KafkaService.cs` 第 128-131、352-353、455-460 行附近。
+  `KafkaToolWpf/Services/KafkaService.cs` 第 128-131、352-353、455-460 行附近。
 
 - [x] 修复“按时间浏览消息”实际上只会保留最后一次分区分配的问题。  
   现状：
@@ -40,7 +40,7 @@
   影响：
   多分区 Topic 按时间浏览时，很可能只读到最后一个分区的数据，结果不完整。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Services/KafkaService.cs` 第 360-374 行附近。
+  `KafkaToolWpf/Services/KafkaService.cs` 第 360-374 行附近。
 
 - [x] 重做消费者组 offset 重置实现，避免使用不可靠的“Assign + Commit”方式。  
   现状：
@@ -50,7 +50,7 @@
   建议：
   优先改为显式提交目标 offsets，或直接使用更适合的 Admin API。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Services/KafkaService.cs` 第 445-473 行附近。
+  `KafkaToolWpf/Services/KafkaService.cs` 第 445-473 行附近。
 
 ### P1 - 中高优先级，结果不准确或体验明显不完整
 
@@ -60,7 +60,7 @@
   影响：
   UI 显示的“Cluster ID”并不是真正的 cluster id，容易误导排障和环境识别。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Services/KafkaService.cs` 第 51-62 行附近。
+  `KafkaToolWpf/Services/KafkaService.cs` 第 51-62 行附近。
 
 - [x] 修复消费者组成员信息是占位数据的问题。  
   现状：
@@ -68,7 +68,7 @@
   影响：
   现在的成员详情不可信，后续如果 UI 展示这些字段会直接误导用户。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Services/KafkaService.cs` 第 210-216 行附近。
+  `KafkaToolWpf/Services/KafkaService.cs` 第 210-216 行附近。
 
 - [x] 修复消费者组详情查询方式过重且结果不完整的问题。  
   现状：
@@ -76,7 +76,7 @@
   影响：
   集群 topic 多时查询很慢；结果缺少活跃消费者关键信息；对非当前 group 使用场景也不够稳妥。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Services/KafkaService.cs` 第 230-283 行附近。
+  `KafkaToolWpf/Services/KafkaService.cs` 第 230-283 行附近。
 
 - [x] 修复连接配置窗口的 SASL 机制绑定问题。  
   现状：
@@ -84,7 +84,7 @@
   影响：
   选中值可能无法正确回写为 `"PLAIN"` / `"SCRAM-SHA-256"` 等纯字符串，导致认证机制配置不稳定。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Views/ConnectionConfigDialogWindow.xaml` 第 71-77 行附近。
+  `KafkaToolWpf/Views/ConnectionConfigDialogWindow.xaml` 第 71-77 行附近。
 
 - [x] 修复连接管理弹窗“只能新增，不能真正编辑”的问题。  
   现状：
@@ -92,7 +92,7 @@
   影响：
   用户以为自己在编辑连接，实际不会更新已有配置。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/ViewModels/ConnectionConfigDialogViewModel.cs` 第 18-37、108-127、139-156 行附近。
+  `KafkaToolWpf/ViewModels/ConnectionConfigDialogViewModel.cs` 第 18-37、108-127、139-156 行附近。
 
 - [x] 修复连接管理弹窗对原始集合“实时修改，无法取消”的问题。  
   现状：
@@ -100,8 +100,8 @@
   影响：
   即使用户没有点“保存”，新增/删除也已经作用到主界面数据，取消操作没有意义。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/ViewModels/ConnectionConfigDialogViewModel.cs` 第 174-179 行附近；  
-  `KafkaToolWpf/KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 415-445 行附近。
+  `KafkaToolWpf/ViewModels/ConnectionConfigDialogViewModel.cs` 第 174-179 行附近；
+  `KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 415-445 行附近。
 
 - [x] 修复 Topic 详情面板“名义上有右侧详情，实际上仍弹 MessageBox”的不一致实现。  
   现状：
@@ -109,8 +109,8 @@
   影响：
   交互割裂，不利于继续扩展如配置编辑、分区级操作、复制导出等功能。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Views/MainWindow.xaml` 第 185-197 行附近；  
-  `KafkaToolWpf/KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 830-862 行附近。
+  `KafkaToolWpf/Views/MainWindow.xaml` 第 185-197 行附近；
+  `KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 830-862 行附近。
 
 - [x] 消息浏览列表与预览显示 Header 键值，不再只显示 Header 数量。当前实现位于 `Views/MessageBrowserView.xaml`。
 
@@ -120,7 +120,7 @@
   影响：
   长时间消费后界面会明显卡顿，内存持续增长。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 638-645 行附近。
+  `KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 638-645 行附近。
 
 ### P2 - 中优先级，设计不完整或结果表达不够好
 
@@ -130,9 +130,9 @@
   影响：
   当前“支持 SSL”只覆盖到很基础的模式，证书型连接不可用。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/Models/KafkaModels.cs` 第 86-99 行附近；  
-  `KafkaToolWpf/KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 468-543 行附近；  
-  `KafkaToolWpf/KafkaToolWpf/Views/ConnectionConfigDialogWindow.xaml`。
+  `KafkaToolWpf/Models/KafkaModels.cs` 第 86-99 行附近；
+  `KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 468-543 行附近；
+  `KafkaToolWpf/Views/ConnectionConfigDialogWindow.xaml`。
 
 - [x] 改善消费异常处理，避免直接弹 `StackTrace`。  
   现状：
@@ -140,7 +140,7 @@
   影响：
   对最终用户不友好，也没有统一错误提示策略。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 666-674 行附近。
+  `KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 666-674 行附近。
 
 - [x] 调整默认连接地址和默认集群初始化逻辑。  
   现状：
@@ -148,7 +148,7 @@
   影响：
   非该环境用户首次启动体验差，也容易误以为程序自带示例配置。  
   位置：
-  `KafkaToolWpf/KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 34、371-377 行附近。
+  `KafkaToolWpf/ViewModels/MainWindowViewModel.cs` 第 34、371-377 行附近。
 
 ## 2. 当前缺少的较重要功能
 
