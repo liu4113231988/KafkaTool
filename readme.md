@@ -17,7 +17,7 @@ KafkaTool 是一个基于 `.NET 8 + WPF + Prism` 的 Kafka 桌面管理工具，
 ## 运行环境
 
 - Windows 10/11
-- `.NET SDK 8.0` 或以上
+- `.NET 10 SDK`（从源码构建）；运行发布的 EXE 只需要相应主版本的 Windows Desktop Runtime（x64）
 - 可访问的 Kafka 环境
 - 如果使用安全集群，需要准备对应的 SASL 账号或 SSL 证书文件
 
@@ -26,7 +26,7 @@ KafkaTool 是一个基于 `.NET 8 + WPF + Prism` 的 Kafka 桌面管理工具，
 ```powershell
 dotnet restore .\KafkaTool.sln
 dotnet build .\KafkaTool.sln -nologo
-dotnet run --project .\KafkaToolWpf\KafkaToolWpf.csproj
+dotnet run --project .\KafkaToolWpf\KafkaToolWpf.csproj -f net10.0-windows7.0
 ```
 
 ## 发布建议
@@ -44,7 +44,8 @@ dotnet run --project .\KafkaToolWpf\KafkaToolWpf.csproj
 可以使用下面的命令生成发布包：
 
 ```powershell
-dotnet publish .\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win-x64 --self-contained true
+dotnet publish .\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win-x64 -f net8.0-windows7.0 --self-contained false -p:DebugType=None -p:DebugSymbols=false -o artifacts/net8
+dotnet publish .\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win-x64 -f net10.0-windows7.0 --self-contained false -p:DebugType=None -p:DebugSymbols=false -o artifacts/net10
 ```
 
 ## 连接配置与日志目录
@@ -116,7 +117,7 @@ dotnet publish .\KafkaToolWpf\KafkaToolWpf.csproj -c Release -r win-x64 --self-c
 ## 已知限制
 
 - 当前消息体和 Header 仍以字符串为主，尚未内置 Avro / Protobuf / JSON Schema 解码
-- 连接、浏览和重置回归使用真实 ViewModel、Prism 命令、模拟 Kafka 客户端、模拟 Windows 控件及临时文件，不替代 Windows 界面和 Kafka 联调。运行方式：`dotnet run --project tests/ConnectionChecks -c Release`（.NET 8）。
+- 连接、浏览和重置回归使用真实 ViewModel、Prism 命令、模拟 Kafka 客户端、模拟 Windows 控件及临时文件，不替代 Windows 界面和 Kafka 联调。运行方式：`dotnet run --project tests/ConnectionChecks -c Release -f net8.0`（也可指定 `-f net10.0`）。
 - 日志能力目前聚焦客户端操作和异常定位，还没有独立日志查看界面
 
 ## 后续建议

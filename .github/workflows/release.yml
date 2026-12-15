@@ -14,42 +14,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  package:
+  version:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.read.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read release version
+        id: read
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 -c "import xml.etree.ElementTree as E; print(E.parse('KafkaToolWpf/KafkaToolWpf.csproj').findtext('.//Version'))")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -f ".github/release-notes/v${version}.md"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: version
     runs-on: windows-latest
     timeout-minutes: 20
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        major: [8, 10]
+    env:
+      RELEASE_TAG: ${{ needs.version.outputs.tag }}
+      NET_MAJOR: ${{ matrix.major }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
-      - name: Read version
-        id: version
-        shell: pwsh
-        run: |
-          $version = ([xml](Get-Content KafkaToolWpf/KafkaToolWpf.csproj -Raw)).Project.PropertyGroup.Version
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version: $version" }
-          $tag = "v$version"
-          if (!(Test-Path ".github/release-notes/$tag.md")) { throw "Missing release notes for $tag" }
-          "tag=$tag" >> $env:GITHUB_OUTPUT
+          dotnet-version: |
+            8.0.x
+            10.0.x
       - name: Run regression checks
-        run: dotnet run --project tests/ConnectionChecks -c Release
-      - name: Publish and archive Windows x64
         shell: pwsh
-        env:
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: dotnet run --project tests/ConnectionChecks -c Release -f "net${env:NET_MAJOR}.0"
+      - name: Publish one framework-dependent EXE
+        shell: pwsh
         run: |
-          dotnet publish KafkaToolWpf/KafkaToolWpf.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o artifacts/win-x64
+          $framework = "net${env:NET_MAJOR}.0-windows7.0"
+          dotnet publish KafkaToolWpf/KafkaToolWpf.csproj -c Release -r win-x64 -f $framework --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o artifacts/publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item LICENSE artifacts/win-x64/
-          $zip = "KafkaTool-$env:RELEASE_TAG-win-x64.zip"
-          Compress-Archive -Path artifacts/win-x64/* -DestinationPath "artifacts/$zip"
-          Expand-Archive -LiteralPath "artifacts/$zip" -DestinationPath artifacts/verify
-          $exe = (Resolve-Path artifacts/verify/KafkaToolWpf.exe).Path
+          $files = @(Get-ChildItem artifacts/publish -File -Recurse)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'KafkaToolWpf.exe') { throw 'Expected one executable only.' }
+          $name = "KafkaTool-$env:RELEASE_TAG-win-x64-net$env:NET_MAJOR.exe"
+          New-Item -ItemType Directory artifacts/verified | Out-Null
+          Move-Item -LiteralPath $files[0].FullName -Destination "artifacts/verified/$name"
+          $exe = (Resolve-Path "artifacts/verified/$name").Path
+          $env:DOTNET_ROOT_X64 = Split-Path (Get-Command dotnet).Source
+          $desktopPattern = '^Microsoft.WindowsDesktop.App ' + $env:NET_MAJOR + '\.'
+          if (!(dotnet --list-runtimes | Where-Object { $_ -match $desktopPattern })) { throw 'Matching Windows Desktop Runtime not found.' }
           $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
           try {
             $deadline = (Get-Date).AddSeconds(30)
@@ -57,25 +78,27 @@ jobs:
               Start-Sleep -Milliseconds 500
               $process.Refresh()
             } until ($process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -ge $deadline)
-            if ($process.HasExited -or $process.MainWindowHandle -eq 0) { throw "KafkaTool main window did not open." }
+            if ($process.HasExited -or $process.MainWindowHandle -eq 0) { throw 'KafkaTool main window did not open.' }
             Start-Sleep -Seconds 2
             $process.Refresh()
-            if ($process.HasExited) { throw "KafkaTool exited during startup." }
+            if ($process.HasExited) { throw 'KafkaTool exited during startup.' }
+            $coreclr = @($process.Modules | Where-Object { $_.ModuleName -eq 'coreclr.dll' })
+            $runtimePattern = '[\\/]shared[\\/]Microsoft\.NETCore\.App[\\/]' + $env:NET_MAJOR + '\.'
+            if ($coreclr.Count -ne 1 -or $coreclr[0].FileName -notmatch $runtimePattern) {
+              throw 'Executable did not load the matching external .NET runtime.'
+            }
+            Write-Host "Verified external runtime: $($coreclr[0].FileName)"
           } finally {
             if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
           }
-          $hash = (Get-FileHash "artifacts/$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $zip" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x64-release
-          path: |
-            artifacts/KafkaTool-*-win-x64.zip
-            artifacts/SHA256SUMS.txt
+          name: win-x64-net${{ matrix.major }}
+          path: artifacts/verified/*.exe
           if-no-files-found: error
 
   publish:
-    needs: package
+    needs: [version, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -86,16 +109,18 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: windows-x64-release
+          pattern: win-x64-net*
+          merge-multiple: true
           path: artifacts
-      - name: Verify package and publish
+      - name: Verify both EXEs and publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
-          (cd artifacts && sha256sum --check SHA256SUMS.txt)
+          base="KafkaTool-${RELEASE_TAG}-win-x64"
+          (cd artifacts && sha256sum "${base}-net8.exe" "${base}-net10.exe" > SHA256SUMS.txt)
           tag_args=(--target "$GITHUB_SHA")
           tag_ref="$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")"
           if [[ -n "$tag_ref" ]]; then
@@ -103,6 +128,6 @@ jobs:
             [[ "$target" == "$GITHUB_SHA" ]] || { echo "Existing tag points to another commit"; exit 1; }
             tag_args=(--verify-tag)
           fi
-          gh release create "$RELEASE_TAG" "artifacts/KafkaTool-${RELEASE_TAG}-win-x64.zip" artifacts/SHA256SUMS.txt \
+          gh release create "$RELEASE_TAG" "artifacts/${base}-net8.exe" "artifacts/${base}-net10.exe" artifacts/SHA256SUMS.txt \
             "${tag_args[@]}" --latest --title "KafkaTool $RELEASE_TAG" \
             --notes-file ".github/release-notes/${RELEASE_TAG}.md"
