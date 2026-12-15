@@ -7,19 +7,18 @@
              xmlns:prism="http://prismlibrary.com/"
              prism:ViewModelLocator.AutoWireViewModel="True"
              mc:Ignorable="d" 
-             Width="300" Height="400"
+             Width="420" Height="520" MinWidth="360" MinHeight="320"
              d:DesignHeight="450" d:DesignWidth="800">
     <prism:Dialog.WindowStyle>
-        <Style TargetType="Window">
+        <Style TargetType="Window" BasedOn="{StaticResource {x:Type Window}}">
             <Setter Property="prism:Dialog.WindowStartupLocation" 
             Value="CenterScreen" />
-            <Setter Property="ResizeMode" Value="NoResize"/>
             <Setter Property="ShowInTaskbar" Value="False"/>
-            <Setter Property="SizeToContent" Value="WidthAndHeight"/>
+            <Setter Property="Title" Value="Topic 列表"/>
         </Style>
     </prism:Dialog.WindowStyle>
-    <Grid>
-        <DataGrid AutoGenerateColumns="False" RowHeight="26" FontSize="16" ItemsSource="{Binding TopicList}" CanUserAddRows="False" IsReadOnly="True" CanUserDeleteRows="False" CanUserResizeRows="False">
+    <Grid Margin="16" Background="{StaticResource AppBackgroundBrush}">
+        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding TopicList}" IsReadOnly="True" CanUserDeleteRows="False">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Kafka Topic List" Width="*" Binding="{Binding TopicName}"></DataGridTextColumn>
             </DataGrid.Columns>

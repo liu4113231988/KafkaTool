@@ -7,18 +7,18 @@
              prism:ViewModelLocator.AutoWireViewModel="True"
              mc:Ignorable="d">
     <prism:Dialog.WindowStyle>
-        <Style TargetType="Window">
+        <Style TargetType="Window" BasedOn="{StaticResource {x:Type Window}}">
             <Setter Property="prism:Dialog.WindowStartupLocation" Value="CenterScreen" />
             <Setter Property="ShowInTaskbar" Value="False"/>
             <Setter Property="Title" Value="连接管理"/>
-            <Setter Property="Width" Value="740"/>
-            <Setter Property="MinWidth" Value="740"/>
+            <Setter Property="Width" Value="860"/>
+            <Setter Property="MinWidth" Value="760"/>
             <Setter Property="MinHeight" Value="560"/>
         </Style>
     </prism:Dialog.WindowStyle>
-    <Grid Margin="10" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+    <Grid Margin="16" Background="{StaticResource AppBackgroundBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="200"/>
+            <ColumnDefinition Width="220"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
@@ -33,12 +33,12 @@
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <TextBlock Grid.Row="0" Text="连接列表" FontSize="14" FontWeight="Bold" Margin="0 0 10 5"/>
+            <TextBlock Grid.Row="0" Text="连接列表" Style="{StaticResource SectionHeaderTextStyle}" Margin="0 0 10 8"/>
             <ListBox Grid.Row="1" ItemsSource="{Binding Connections}" 
                      SelectedItem="{Binding SelectedConnection}" DisplayMemberPath="Name"/>
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0 5 0 0">
-                <Button Command="{Binding DeleteConnectionCommand}" Content="删除选中" FontSize="12" Height="24" Width="86"/>
-                <Button Command="{Binding DuplicateConnectionCommand}" Content="复制为新建" FontSize="12" Height="24" Width="86" Margin="6 0 0 0"/>
+                <Button Command="{Binding DeleteConnectionCommand}" Content="删除选中" Style="{StaticResource SecondaryActionButtonStyle}" Width="92"/>
+                <Button Command="{Binding DuplicateConnectionCommand}" Content="复制为新建" Style="{StaticResource SecondaryActionButtonStyle}" Width="100"/>
             </StackPanel>
         </Grid>
 
@@ -66,10 +66,10 @@
                 </Grid.ColumnDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="名称：" FontSize="13" Margin="0 5" VerticalAlignment="Center"/>
-                <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding EditName}" FontSize="13" Height="26" Margin="5"/>
+                <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding EditName}" Margin="5"/>
 
                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Broker地址：" FontSize="13" Margin="0 5" VerticalAlignment="Center"/>
-                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding EditBootstrapServers}" FontSize="13" Height="26" Margin="5"/>
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding EditBootstrapServers}" Margin="5"/>
 
                 <Separator Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Margin="0 10"/>
 
@@ -80,26 +80,26 @@
                 <ComboBox Grid.Row="4" Grid.Column="1"
                           ItemsSource="{Binding SaslMechanismOptions}"
                           SelectedItem="{Binding EditSaslMechanism}"
-                          FontSize="13" Height="26" Margin="0 5"/>
+                          Margin="0 5"/>
 
-                <TextBlock Grid.Row="5" Grid.Column="0" Text="用户名：" FontSize="13" Margin="0 5" VerticalAlignment="Center"/>
-                <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding EditSaslUsername}" FontSize="13" Height="26" Margin="0 5"/>
+                <TextBlock Grid.Row="5" Grid.Column="0" Text="用户名：" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
+                <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding EditSaslUsername}" Margin="0 5"/>
 
-                <TextBlock Grid.Row="6" Grid.Column="0" Text="密码：" FontSize="13" Margin="0 5" VerticalAlignment="Center"/>
-                <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding EditSaslPassword}" FontSize="13" Height="26" Margin="0 5"/>
+                <TextBlock Grid.Row="6" Grid.Column="0" Text="密码：" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
+                <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding EditSaslPassword}" Margin="0 5"/>
 
                 <Separator Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="2" Margin="0 10"/>
 
                 <CheckBox Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="2" Content="启用 SSL" 
                           IsChecked="{Binding EditUseSsl}" Margin="0 5" FontSize="13"/>
-                <TextBlock Grid.Row="9" Grid.Column="0" Text="CA 文件：" FontSize="13" Margin="0 5" VerticalAlignment="Center"/>
-                <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding EditSslCaLocation}" FontSize="13" Height="26" Margin="0 5"/>
+                <TextBlock Grid.Row="9" Grid.Column="0" Text="CA 文件：" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
+                <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding EditSslCaLocation}" Margin="0 5"/>
 
-                <TextBlock Grid.Row="10" Grid.Column="0" Text="客户端证书：" FontSize="13" Margin="0 5" VerticalAlignment="Center"/>
-                <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding EditSslCertificateLocation}" FontSize="13" Height="26" Margin="0 5"/>
+                <TextBlock Grid.Row="10" Grid.Column="0" Text="客户端证书：" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
+                <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding EditSslCertificateLocation}" Margin="0 5"/>
 
-                <TextBlock Grid.Row="11" Grid.Column="0" Text="客户端私钥：" FontSize="13" Margin="0 5" VerticalAlignment="Center"/>
-                <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding EditSslKeyLocation}" FontSize="13" Height="26" Margin="0 5"/>
+                <TextBlock Grid.Row="11" Grid.Column="0" Text="客户端私钥：" Style="{StaticResource FieldLabelTextStyle}" Margin="0 5" VerticalAlignment="Center"/>
+                <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding EditSslKeyLocation}" Margin="0 5"/>
 
                 <CheckBox Grid.Row="12" Grid.Column="0" Grid.ColumnSpan="2" Content="跳过 SSL 验证" 
                           IsChecked="{Binding EditSslSkipVerify}" Margin="0 5" FontSize="13"/>
@@ -108,12 +108,12 @@
 
         <!-- Bottom buttons -->
         <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0 10 0 0">
-            <Button Command="{Binding ImportCommand}" Content="导入" FontSize="13" Width="70" Height="28" Margin="0 0 10 0"/>
-            <Button Command="{Binding ExportCommand}" Content="导出" FontSize="13" Width="70" Height="28" Margin="0 0 10 0"/>
-            <Button Command="{Binding NewConnectionCommand}" Content="新建" FontSize="13" Width="70" Height="28" Margin="0 0 10 0"/>
-            <Button Command="{Binding AddConnectionCommand}" Content="{Binding UpsertButtonText}" FontSize="13" Width="90" Height="28" Margin="0 0 10 0"/>
-            <Button Command="{Binding SelectAndCloseCommand}" Content="选择并关闭" FontSize="13" Width="90" Height="28" Margin="0 0 10 0"/>
-            <Button Command="{Binding CloseCommand}" Content="关闭" FontSize="13" Width="70" Height="28"/>
+            <Button Command="{Binding ImportCommand}" Content="导入" Style="{StaticResource SecondaryActionButtonStyle}" Width="76"/>
+            <Button Command="{Binding ExportCommand}" Content="导出" Style="{StaticResource SecondaryActionButtonStyle}" Width="76"/>
+            <Button Command="{Binding NewConnectionCommand}" Content="新建" Style="{StaticResource SecondaryActionButtonStyle}" Width="76"/>
+            <Button Command="{Binding AddConnectionCommand}" Content="{Binding UpsertButtonText}" Style="{StaticResource PrimaryActionButtonStyle}" Width="100"/>
+            <Button Command="{Binding SelectAndCloseCommand}" Content="选择并关闭" Style="{StaticResource PrimaryActionButtonStyle}" Width="112"/>
+            <Button Command="{Binding CloseCommand}" Content="关闭" Style="{StaticResource SecondaryActionButtonStyle}" Width="76"/>
         </StackPanel>
     </Grid>
 </UserControl>

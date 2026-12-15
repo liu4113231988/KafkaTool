@@ -8,60 +8,13 @@
         prism:ViewModelLocator.AutoWireViewModel="True"
         x:Name="mainWindow"
         xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
-        Title="KafkaTool - Kafka 管理工具" Height="860" Width="1000" MinHeight="800" MinWidth="900">
+        Title="KafkaTool - Kafka 管理工具" Style="{StaticResource {x:Type Window}}" Height="900" Width="1280" MinHeight="680" MinWidth="960">
     <Window.Resources>
         <converters:BoolToInverseConverter x:Key="BoolToInverse"/>
         <converters:LongToLagColorConverter x:Key="LongToLagColor"/>
         <converters:BoolToLoadingTextConverter x:Key="BoolToLoadingText"/>
         <converters:BoolToConsumingTextConverter x:Key="BoolToConsumingText"/>
         <converters:StringNotEmptyToVisibleConverter x:Key="StringNotEmptyToVisible"/>
-        <SolidColorBrush x:Key="PageBackgroundBrush" Color="#FFF7F3EB"/>
-        <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FFFFFCF7"/>
-        <SolidColorBrush x:Key="CardBorderBrush" Color="#FFD8CCB8"/>
-        <Style x:Key="SectionCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource CardBackgroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="14"/>
-            <Setter Property="Margin" Value="0 0 0 10"/>
-        </Style>
-        <Style x:Key="SectionHeaderTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="#FF3D3428"/>
-        </Style>
-        <Style x:Key="FieldLabelTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Foreground" Value="#FF4B4339"/>
-        </Style>
-        <Style x:Key="StatusTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Foreground" Value="#FF6B6259"/>
-            <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-        <Style x:Key="HintTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Foreground" Value="#FF7A7268"/>
-            <Setter Property="TextWrapping" Value="Wrap"/>
-        </Style>
-        <Style x:Key="PrimaryActionButtonStyle" TargetType="Button">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Padding" Value="12 0"/>
-            <Setter Property="Background" Value="#FFB25F34"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#FFB25F34"/>
-            <Setter Property="Margin" Value="0 0 8 0"/>
-        </Style>
-        <Style x:Key="SecondaryActionButtonStyle" TargetType="Button">
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Padding" Value="12 0"/>
-            <Setter Property="Margin" Value="0 0 8 0"/>
-        </Style>
     </Window.Resources>
     <i:Interaction.Triggers>
         <i:EventTrigger EventName="Closing" SourceObject="{Binding ElementName=mainWindow}">
@@ -69,7 +22,7 @@
         </i:EventTrigger>
     </i:Interaction.Triggers>
 
-    <Grid Background="{StaticResource PageBackgroundBrush}">
+    <Grid Background="{StaticResource AppBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -96,11 +49,11 @@
                           ItemsSource="{Binding Connections}"
                           SelectedItem="{Binding CurrentConnection}"
                           DisplayMemberPath="Name"
-                          FontSize="13" Height="26" VerticalAlignment="Center"/>
+                          VerticalAlignment="Center"/>
                 <TextBlock Grid.Row="0" Grid.Column="2" Text="Kafka地址：" Style="{StaticResource FieldLabelTextStyle}" Margin="12 0 5 0"/>
-                <TextBox Grid.Row="0" Grid.Column="3" Text="{Binding KafkaBootstrapServer}" FontSize="14" Height="26" VerticalAlignment="Center"/>
-                <Button Grid.Row="0" Grid.Column="4" Command="{Binding TestConnectionCommand}" Content="测试连接" Style="{StaticResource SecondaryActionButtonStyle}" Height="26" Width="80" Margin="5 0"/>
-                <Button Grid.Row="0" Grid.Column="5" Command="{Binding ManageConnectionsCommand}" Content="连接管理" Style="{StaticResource SecondaryActionButtonStyle}" Height="26" Width="88" Margin="5 0 0 0"/>
+                <TextBox Grid.Row="0" Grid.Column="3" Text="{Binding KafkaBootstrapServer}" VerticalAlignment="Center"/>
+                <Button Grid.Row="0" Grid.Column="4" Command="{Binding TestConnectionCommand}" Content="测试连接" Style="{StaticResource SecondaryActionButtonStyle}" Width="80" Margin="5 0"/>
+                <Button Grid.Row="0" Grid.Column="5" Command="{Binding ManageConnectionsCommand}" Content="连接管理" Style="{StaticResource SecondaryActionButtonStyle}" Width="88" Margin="5 0 0 0"/>
 
                 <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="6" Text="{Binding ConnectionStatus}" Style="{StaticResource HintTextStyle}" Margin="0 6 0 0"/>
             </Grid>
@@ -125,11 +78,11 @@
                             <ColumnDefinition Width="220"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="生产者Topic：" Style="{StaticResource FieldLabelTextStyle}"/>
-                        <TextBox Grid.Column="1" Text="{Binding ProducerTopic}" FontSize="14" Height="26" Margin="0 0 10 0"/>
+                        <TextBox Grid.Column="1" Text="{Binding ProducerTopic}" Margin="0 0 10 0"/>
                         <TextBlock Grid.Column="2" Text="指定分区：" Style="{StaticResource FieldLabelTextStyle}"/>
-                        <TextBox Grid.Column="3" Text="{Binding ProducerPartition, TargetNullValue=''}" FontSize="14" Height="26" Margin="0 0 10 0"/>
+                        <TextBox Grid.Column="3" Text="{Binding ProducerPartition, TargetNullValue=''}" Margin="0 0 10 0"/>
                         <TextBlock Grid.Column="4" Text="消息Key：" Style="{StaticResource FieldLabelTextStyle}"/>
-                        <TextBox Grid.Column="5" Text="{Binding ProducerKey}" FontSize="14" Height="26"/>
+                        <TextBox Grid.Column="5" Text="{Binding ProducerKey}"/>
                                 </Grid>
 
                                 <Grid Margin="0 0 0 8">
@@ -146,7 +99,7 @@
                                 <TextBlock Text="消息内容" Style="{StaticResource FieldLabelTextStyle}"/>
                                 <TextBlock Text="{Binding ProducerPayloadTypeText, StringFormat='  类型: {0}'}" Style="{StaticResource HintTextStyle}" VerticalAlignment="Center" Margin="8 0 0 0"/>
                             </StackPanel>
-                            <TextBox Grid.Row="1" Text="{Binding ProducerMessage}" FontSize="14" AcceptsReturn="True" TextWrapping="Wrap"
+                            <TextBox Grid.Row="1" Text="{Binding ProducerMessage}" FontSize="13" AcceptsReturn="True" TextWrapping="Wrap"
                                      VerticalScrollBarVisibility="Auto"/>
                         </Grid>
                         <Grid Grid.Column="1">
@@ -155,7 +108,7 @@
                                 <RowDefinition Height="120"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" Text="Headers（每行 `key=value`）" Style="{StaticResource FieldLabelTextStyle}" Margin="0 0 0 4"/>
-                            <TextBox Grid.Row="1" Text="{Binding ProducerHeaders}" FontSize="12" AcceptsReturn="True" TextWrapping="Wrap"
+                            <TextBox Grid.Row="1" Text="{Binding ProducerHeaders}" FontSize="13" AcceptsReturn="True" TextWrapping="Wrap"
                                      VerticalScrollBarVisibility="Auto"
                                      ToolTip="每行一个，格式: key=value"/>
                         </Grid>
@@ -188,9 +141,9 @@
                             <ColumnDefinition Width="250"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="消费者Topic：" Style="{StaticResource FieldLabelTextStyle}"/>
-                        <TextBox Grid.Column="1" Text="{Binding ConsumerTopic}" IsReadOnly="{Binding IsConsumerReadonly}" FontSize="14" Height="26" Margin="0 0 10 0"/>
+                        <TextBox Grid.Column="1" Text="{Binding ConsumerTopic}" IsReadOnly="{Binding IsConsumerReadonly}" Margin="0 0 10 0"/>
                         <TextBlock Grid.Column="2" Text="Group：" Style="{StaticResource FieldLabelTextStyle}"/>
-                        <TextBox Grid.Column="3" Text="{Binding ConsumerGroup}" IsReadOnly="{Binding IsConsumerReadonly}" FontSize="14" Height="26"/>
+                        <TextBox Grid.Column="3" Text="{Binding ConsumerGroup}" IsReadOnly="{Binding IsConsumerReadonly}"/>
                                 </Grid>
 
                                 <TextBox x:Name="txtConsumerMessage" Text="{Binding ConsumerMessage}" 
@@ -228,7 +181,7 @@
             <TabItem Header="Topic 管理">
                 <Grid Margin="8">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="400"/>
+                        <ColumnDefinition Width="340"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
@@ -249,8 +202,8 @@
                         </StackPanel>
 
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0 5">
-                            <TextBox Text="{Binding TopicFilter}" FontSize="13" Height="24" Width="200" ToolTip="搜索过滤"/>
-                            <Button Command="{Binding RefreshTopicListCommand}" Style="{StaticResource SecondaryActionButtonStyle}" Height="24" Width="70" Margin="5 0 0 0" Content="刷新"/>
+                            <TextBox Text="{Binding TopicFilter}" Width="200" ToolTip="搜索过滤"/>
+                            <Button Command="{Binding RefreshTopicListCommand}" Style="{StaticResource SecondaryActionButtonStyle}" Width="70" Margin="5 0 0 0" Content="刷新"/>
                         </StackPanel>
 
                         <ListBox Grid.Row="2" ItemsSource="{Binding FilteredTopicList}" SelectedItem="{Binding SelectedTopic}" 
@@ -280,7 +233,7 @@
                                 <TextBlock Text="在 Topic 列表中选择后点击“查看详情”" Style="{StaticResource StatusTextStyle}"
                                            Visibility="{Binding TopicDetail, TargetNullValue=Visible}"/>
 
-                                <Border BorderBrush="#EEE" BorderThickness="1" Padding="12" Background="#FAFAFA">
+                                <Border Style="{StaticResource SectionCardStyle}" Padding="12" Margin="0 0 0 10">
                                     <StackPanel>
                                         <Grid Margin="0 0 0 10">
                                             <Grid.ColumnDefinitions>
@@ -317,7 +270,7 @@
 
                                         <TextBlock Text="分区详情" FontSize="14" FontWeight="Bold" Margin="0 0 0 6"/>
                                         <DataGrid ItemsSource="{Binding TopicDetail.Partitions}" AutoGenerateColumns="False"
-                                                  IsReadOnly="True" RowHeight="26" MinHeight="160">
+                                                  IsReadOnly="True" MinHeight="160">
                                             <DataGrid.Columns>
                                                 <DataGridTextColumn Header="分区" Width="60" Binding="{Binding PartitionId}"/>
                                                 <DataGridTextColumn Header="状态" Width="90" Binding="{Binding StatusText}"/>
@@ -336,7 +289,7 @@
                                         <WrapPanel Margin="0 8 0 0">
                                             <Button Command="{Binding SaveTopicConfigsCommand}" Content="保存配置" Style="{StaticResource PrimaryActionButtonStyle}" Width="90"/>
                                             <TextBlock Text="目标分区数：" VerticalAlignment="Center" FontSize="13"/>
-                                            <TextBox Text="{Binding TopicTargetPartitionCount}" Width="80" Height="26" Margin="8 0"/>
+                                            <TextBox Text="{Binding TopicTargetPartitionCount}" Width="80" Margin="8 0"/>
                                             <Button Command="{Binding ExpandTopicPartitionsCommand}" Content="扩容分区" Style="{StaticResource SecondaryActionButtonStyle}" Width="90"/>
                                         </WrapPanel>
                                     </StackPanel>
@@ -352,7 +305,7 @@
             <TabItem Header="消费者组">
                 <Grid Margin="8">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="400"/>
+                        <ColumnDefinition Width="360"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
@@ -370,11 +323,11 @@
 
                         <StackPanel Grid.Row="0" Orientation="Horizontal">
                             <TextBlock Text="消费者组列表" Style="{StaticResource SectionHeaderTextStyle}"/>
-                            <Button Command="{Binding RefreshConsumerGroupsCommand}" Style="{StaticResource SecondaryActionButtonStyle}" Height="24" Width="70" Margin="10 0" Content="刷新"/>
+                            <Button Command="{Binding RefreshConsumerGroupsCommand}" Style="{StaticResource SecondaryActionButtonStyle}" Width="70" Margin="10 0" Content="刷新"/>
                         </StackPanel>
 
                         <DataGrid Grid.Row="1" ItemsSource="{Binding ConsumerGroups}" AutoGenerateColumns="False"
-                                  SelectedItem="{Binding SelectedConsumerGroup}" IsReadOnly="True" RowHeight="26" Margin="0 5">
+                                  SelectedItem="{Binding SelectedConsumerGroup}" IsReadOnly="True" Margin="0 5">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Group ID" Width="*" Binding="{Binding GroupId}"/>
                                 <DataGridTextColumn Header="状态" Width="80" Binding="{Binding State}"/>
@@ -391,12 +344,12 @@
                         <GroupBox Grid.Row="3" Header="重置策略" Margin="0 5">
                             <StackPanel Margin="5">
                                 <ComboBox ItemsSource="{Binding ResetOffsetStrategyOptions}" SelectedValuePath="Key" DisplayMemberPath="Value"
-                                          SelectedValue="{Binding ResetOffsetStrategy}" Height="26" FontSize="12"/>
-                                <TextBox Text="{Binding ResetOffsetValue, TargetNullValue=''}" Height="26" FontSize="12" Margin="0 5 0 0"
+                                          SelectedValue="{Binding ResetOffsetStrategy}"/>
+                                <TextBox Text="{Binding ResetOffsetValue, TargetNullValue=''}" Margin="0 5 0 0"
                                          ToolTip="当策略为 specific 时生效，输入要提交的目标 offset"/>
                                 <WrapPanel Margin="0 5 0 0">
-                                    <DatePicker SelectedDate="{Binding ResetOffsetTimestamp}" Height="26" FontSize="12"/>
-                                    <TextBox Text="{Binding ResetOffsetTimeText}" Width="90" Height="26" FontSize="12" Margin="8 0 0 0" ToolTip="请输入 HH:mm 或 HH:mm:ss"/>
+                                    <DatePicker SelectedDate="{Binding ResetOffsetTimestamp}"/>
+                                    <TextBox Text="{Binding ResetOffsetTimeText}" Width="100" Margin="8 0 0 0" ToolTip="请输入 HH:mm 或 HH:mm:ss"/>
                                 </WrapPanel>
                                 <TextBlock Text="{Binding ResetOffsetTimestamp, StringFormat='日期: {0:yyyy-MM-dd}'}" Style="{StaticResource HintTextStyle}" Margin="0 4 0 0"/>
                             </StackPanel>
@@ -423,7 +376,7 @@
                         <TextBlock Grid.Row="1" Text="活跃成员分配" FontSize="14" FontWeight="Bold" Margin="0 10 0 5"/>
 
                         <DataGrid Grid.Row="2" ItemsSource="{Binding ConsumerGroupDetails}" AutoGenerateColumns="False"
-                                  IsReadOnly="True" RowHeight="26">
+                                  IsReadOnly="True">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Topic" Width="*" Binding="{Binding Topic}"/>
                                 <DataGridTextColumn Header="分区" Width="60" Binding="{Binding Partition}"/>
@@ -433,10 +386,10 @@
                                 <DataGridTextColumn Header="Host" Width="150" Binding="{Binding Host}"/>
                                 <DataGridTextColumn Header="Lag" Width="80" Binding="{Binding Lag}">
                                     <DataGridTextColumn.ElementStyle>
-                                        <Style>
-                                            <Setter Property="TextBlock.Foreground" 
+                                        <Style TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                            <Setter Property="Foreground"
                                                     Value="{Binding Lag, Converter={StaticResource LongToLagColor}}"/>
-                                            <Setter Property="TextBlock.FontWeight" Value="Bold"/>
+                                            <Setter Property="FontWeight" Value="Bold"/>
                                         </Style>
                                     </DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
@@ -445,7 +398,7 @@
 
                         <TextBlock Grid.Row="3" Text="成员与分区分配" FontSize="14" FontWeight="Bold" Margin="0 10 0 5"/>
                         <DataGrid Grid.Row="4" ItemsSource="{Binding SelectedConsumerGroup.Members}" AutoGenerateColumns="False"
-                                  IsReadOnly="True" RowHeight="26">
+                                  IsReadOnly="True">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="MemberId" Width="180" Binding="{Binding MemberId}"/>
                                 <DataGridTextColumn Header="ClientId" Width="120" Binding="{Binding ClientId}"/>
@@ -495,13 +448,13 @@
                                 </Grid.ColumnDefinitions>
 
                                 <TextBlock Grid.Column="0" Text="Topic：" Style="{StaticResource FieldLabelTextStyle}"/>
-                                <TextBox Grid.Column="1" Text="{Binding BrowseTopic}" FontSize="14" Height="26" Margin="0 0 12 0"/>
+                                <TextBox Grid.Column="1" Text="{Binding BrowseTopic}" Margin="0 0 12 0"/>
                                 <TextBlock Grid.Column="2" Text="分区（可选）：" Style="{StaticResource FieldLabelTextStyle}"/>
-                                <TextBox Grid.Column="3" Text="{Binding BrowsePartition, TargetNullValue=''}" FontSize="14" Height="26" Margin="0 0 12 0"/>
+                                <TextBox Grid.Column="3" Text="{Binding BrowsePartition, TargetNullValue=''}" Margin="0 0 12 0"/>
                                 <TextBlock Grid.Column="4" Text="起始偏移（可选）：" Style="{StaticResource FieldLabelTextStyle}"/>
-                                <TextBox Grid.Column="5" Text="{Binding BrowseOffset, TargetNullValue=''}" FontSize="14" Height="26" Margin="0 0 12 0"/>
+                                <TextBox Grid.Column="5" Text="{Binding BrowseOffset, TargetNullValue=''}" Margin="0 0 12 0"/>
                                 <TextBlock Grid.Column="6" Text="浏览Group（可选）：" Style="{StaticResource FieldLabelTextStyle}"/>
-                                <TextBox Grid.Column="7" Text="{Binding BrowseGroupId}" FontSize="14" Height="26"/>
+                                <TextBox Grid.Column="7" Text="{Binding BrowseGroupId}"/>
                             </Grid>
 
                             <Grid Grid.Row="2" Margin="0 0 0 10">
@@ -517,12 +470,12 @@
                                 </Grid.ColumnDefinitions>
 
                                 <TextBlock Grid.Column="0" Text="条数：" Style="{StaticResource FieldLabelTextStyle}"/>
-                                <TextBox Grid.Column="1" Text="{Binding BrowseCount}" FontSize="14" Height="26" Margin="0 0 12 0"/>
+                                <TextBox Grid.Column="1" Text="{Binding BrowseCount}" Margin="0 0 12 0"/>
                                 <CheckBox Grid.Column="2" IsChecked="{Binding BrowseByTimestamp}" Content="按时间浏览" FontSize="13" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Column="3" Text="日期：" Style="{StaticResource FieldLabelTextStyle}" Margin="12 0 0 0"/>
-                                <DatePicker Grid.Column="4" SelectedDate="{Binding BrowseTimestamp}" FontSize="13" Height="26" Margin="0 0 12 0"/>
+                                <DatePicker Grid.Column="4" SelectedDate="{Binding BrowseTimestamp}" Margin="0 0 12 0"/>
                                 <TextBlock Grid.Column="5" Text="时间：" Style="{StaticResource FieldLabelTextStyle}"/>
-                                <TextBox Grid.Column="6" Text="{Binding BrowseTimeText}" FontSize="13" Height="26" ToolTip="请输入 HH:mm 或 HH:mm:ss"/>
+                                <TextBox Grid.Column="6" Text="{Binding BrowseTimeText}" ToolTip="请输入 HH:mm 或 HH:mm:ss"/>
                             </Grid>
 
                             <Grid Grid.Row="3" Margin="0 0 0 10">
@@ -574,13 +527,13 @@
 
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0 5">
                         <TextBlock Text="集群信息" Style="{StaticResource SectionHeaderTextStyle}" VerticalAlignment="Center"/>
-                        <Button Command="{Binding RefreshClusterInfoCommand}" Content="刷新" Style="{StaticResource SecondaryActionButtonStyle}" Height="24" Width="70" Margin="10 0"/>
+                        <Button Command="{Binding RefreshClusterInfoCommand}" Content="刷新" Style="{StaticResource SecondaryActionButtonStyle}" Width="70" Margin="10 0"/>
                     </StackPanel>
 
                     <TextBlock Grid.Row="1" Text="{Binding ClusterStatus}" Style="{StaticResource StatusTextStyle}" Margin="0 5"/>
 
                     <!-- Cluster details -->
-                    <Border Grid.Row="2" BorderBrush="#EEE" BorderThickness="1" Margin="0 10" Padding="15" Background="#FAFAFA">
+                    <Border Grid.Row="2" Style="{StaticResource SectionCardStyle}" Margin="0 10">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
