@@ -3,6 +3,7 @@
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>net8.0-windows7.0</TargetFramework>
 		<UseWPF>true</UseWPF>
+		<Version>1.0.0</Version>
 		<ApplicationIcon>Assets\kafka-logo.ico</ApplicationIcon>
 		<PublishSingleFile>true</PublishSingleFile>
 		<!-- 将本机库包含在单个 .exe 文件中。这会增加 .exe 文件的大小，但减少了发布目录中的文件数量 -->

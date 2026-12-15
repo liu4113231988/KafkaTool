@@ -1,0 +1,108 @@
+name: Publish Windows release
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release-notes/v*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kafkatool-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content KafkaToolWpf/KafkaToolWpf.csproj -Raw)).Project.PropertyGroup.Version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version: $version" }
+          $tag = "v$version"
+          if (!(Test-Path ".github/release-notes/$tag.md")) { throw "Missing release notes for $tag" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+      - name: Run regression checks
+        run: dotnet run --project tests/ConnectionChecks -c Release
+      - name: Publish and archive Windows x64
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          dotnet publish KafkaToolWpf/KafkaToolWpf.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o artifacts/win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item LICENSE artifacts/win-x64/
+          $zip = "KafkaTool-$env:RELEASE_TAG-win-x64.zip"
+          Compress-Archive -Path artifacts/win-x64/* -DestinationPath "artifacts/$zip"
+          Expand-Archive -LiteralPath "artifacts/$zip" -DestinationPath artifacts/verify
+          $exe = (Resolve-Path artifacts/verify/KafkaToolWpf.exe).Path
+          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+            } until ($process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -ge $deadline)
+            if ($process.HasExited -or $process.MainWindowHandle -eq 0) { throw "KafkaTool main window did not open." }
+            Start-Sleep -Seconds 2
+            $process.Refresh()
+            if ($process.HasExited) { throw "KafkaTool exited during startup." }
+          } finally {
+            if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+          }
+          $hash = (Get-FileHash "artifacts/$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-release
+          path: |
+            artifacts/KafkaTool-*-win-x64.zip
+            artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-release
+          path: artifacts
+      - name: Verify package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.package.outputs.tag }}
+        run: |
+          set -euo pipefail
+          (cd artifacts && sha256sum --check SHA256SUMS.txt)
+          tag_args=(--target "$GITHUB_SHA")
+          tag_ref="$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")"
+          if [[ -n "$tag_ref" ]]; then
+            target="$(printf '%s\n' "$tag_ref" | tail -n 1 | cut -f1)"
+            [[ "$target" == "$GITHUB_SHA" ]] || { echo "Existing tag points to another commit"; exit 1; }
+            tag_args=(--verify-tag)
+          fi
+          gh release create "$RELEASE_TAG" "artifacts/KafkaTool-${RELEASE_TAG}-win-x64.zip" artifacts/SHA256SUMS.txt \
+            "${tag_args[@]}" --latest --title "KafkaTool $RELEASE_TAG" \
+            --notes-file ".github/release-notes/${RELEASE_TAG}.md"
